@@ -1,0 +1,37 @@
+"""评估 Agent：逐块判断相关性（YES/NO），过滤不相关片段，避免噪声进入生成环节。"""
+import time
+
+PROMPT = "请判断以下资料是否与问题相关，只回答YES或NO。\n问题：{q}\n资料：{doc}"
+
+
+def _judge(call_generation, prompt: str, eval_model: str, fallback_model: str = None) -> str:
+    """调评估模型；遇限流等异常时回退到 fallback_model（通常是生成模型）。"""
+    try:
+        return call_generation(prompt, model=eval_model)["content"]
+    except Exception as e:
+        if not fallback_model or fallback_model == eval_model:
+            raise
+        return call_generation(prompt, model=fallback_model)["content"]
+
+
+def evaluate(question: str, docs: list, call_generation, eval_model: str,
+             fallback_model: str = None, log_event=None, request_id: str = "") -> list:
+    """
+    对每个召回块调用便宜模型判断相关性，返回过滤后的块列表（保持原 index 编号）。
+    """
+    t0 = time.time()
+    kept, dropped = [], []
+    for d in docs:
+        raw = _judge(call_generation, PROMPT.format(q=question, doc=d["text"]),
+                     eval_model, fallback_model)
+        if raw.strip().upper().startswith("YES"):
+            kept.append(d)
+        else:
+            dropped.append({"index": d["index"], "verdict": raw.strip()[:20]})
+    if log_event:
+        log_event("evaluation", request_id=request_id,
+                  model=eval_model,
+                  input_chunks=len(docs), kept=[d["index"] for d in kept],
+                  dropped=dropped,
+                  duration_ms=round((time.time() - t0) * 1000, 1))
+    return kept

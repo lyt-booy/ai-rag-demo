@@ -1,0 +1,47 @@
+services:
+  backend:
+    build: .
+    image: rag-demo:v1.1
+    container_name: rag-backend
+    env_file: .env
+    environment:
+      CHROMA_PATH: /data/chroma_db
+    # 宿主机 systemd-resolved 本地 DNS（127.0.0.53）容器内不可达，显式指定公共 DNS
+    dns:
+      - 223.5.5.5
+    volumes:
+      - ./chroma_data:/data/chroma_db
+      - ./logs:/app/logs
+    # 健康检查：调用 /health 业务端点（覆盖 Dockerfile 中的定义，编排层可见）
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests,sys; r=requests.get('http://localhost:8000/health', timeout=3); sys.exit(0 if r.json().get('status')=='ok' else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+    networks:
+      - rag-network
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    image: rag-frontend:v1.1
+    container_name: rag-frontend
+    environment:
+      API_BASE_URL: http://backend:8000
+    ports:
+      - "7860:7860"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - rag-network
+
+# 显式共享网络：前后端通过服务名互相寻址（对应课程 rag-network）
+networks:
+  rag-network:
+    driver: bridge

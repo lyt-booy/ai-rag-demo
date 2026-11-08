@@ -1,7 +1,12 @@
-fastapi==0.161.1
-uvicorn==0.54.0
-chromadb==1.5.9
-dashscope==2.0.1
-pypdf2==3.0.1
-python-multipart==0.0.32
-requests==2.32.3
+# 后端依赖（后端镜像通过 pip install -r requirements.txt 安装）
+fastapi>=0.104.1
+uvicorn>=0.24.0
+chromadb>=0.4.24
+dashscope>=1.14.0
+pypdf>=3.17.4
+python-multipart>=0.0.6
+httpx>=0.25.2
+requests>=2.32.3
+
+# 前端依赖（Gradio）由独立的前端镜像安装：
+# 见 frontend/requirements.txt，其中 gradio>=4.11.0
