@@ -14,3 +14,7 @@ chroma_data_fresh/
 *.tar.gz
 *.log
 .DS_Store
+
+# 历史遗留杂物
+get-pip.py
+static/
