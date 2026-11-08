@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>PDF问答RAG</title>
+<style>
+*{box-sizing:border-box}
+body{max-width:900px;margin:20px auto;padding:0 16px;font-family: system-ui}
+.box{border:1px solid #ccc;padding:16px;border-radius:10px;margin-bottom:16px}
+textarea{width:100%;padding:10px;margin:8px 0}
+button{padding:8px 14px;cursor: pointer}
+#res{white-space: pre-wrap;margin-top:10px}
+</style>
+</head>
+<body>
+<h2>📄 PDF知识库问答</h2>
+<div class="box">
+  <h4>上传PDF</h4>
+  <input type="file" id="fileInput" accept=".pdf">
+  <button onclick="upload()">上传</button>
+  <div id="upMsg"></div>
+</div>
+<div class="box">
+  <h4>提问</h4>
+  <textarea id="q" rows="3" placeholder="输入你的问题"></textarea>
+  <button onclick="ask()">提问</button>
+  <div id="res"></div>
+</div>
+<script>
+async function upload(){
+  const f = document.getElementById('fileInput').files[0]
+  if(!f) return alert("先选PDF")
+  let fd = new FormData()
+  fd.append('file', f)
+  let r = await fetch('/upload', {method:"POST", body:fd})
+  let d = await r.json()
+  document.getElementById("upMsg").innerText = JSON.stringify(d)
+}
+async function ask(){
+  let q = document.getElementById("q").value
+  let resDom = document.getElementById("res")
+  resDom.innerText = "思考中..."
+  let r = await fetch('/chat', {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({question: q})
+  })
+  let d = await r.json()
+  resDom.innerText = JSON.stringify(d, null, 2)
+}
+</script>
+</body>
+</html>
