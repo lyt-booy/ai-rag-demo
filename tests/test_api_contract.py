@@ -58,24 +58,57 @@ def test_unknown_route_returns_structured_404(client):
     assert body["msg"] == "接口不存在"
 
 
-def test_upstream_error_is_mapped_to_llm_code(make_client):
+def test_llm_failure_degrades_to_friendly_answer(make_client):
     def broken_llm(prompt, model=None):
         raise UpstreamError("模型限流")
 
     client = make_client(llm=broken_llm)
     response = client.post("/chat", json={"question": "q"})
 
+    assert response.status_code == 200
+    body = response.json()
+    assert body["code"] == 0
+    assert body["data"]["answer"] == "抱歉，生成服务暂时不可用"
+    assert body["data"]["sources"] == []
+    assert body["data"]["agents"]["retrieval"]["chunks_found"] == 2
+
+
+def test_network_failure_returns_structured_error(make_client):
+    def broken_embedder(texts):
+        raise UpstreamError("无法连接 DashScope")
+
+    client = make_client(embedder=broken_embedder)
+    response = client.post("/chat", json={"question": "q"})
+
     assert response.status_code == 502
     body = response.json()
     assert body["code"] == 3001
-    assert body["msg"] == "模型限流"
+    assert body["msg"] == "无法连接 DashScope"
+    assert "Traceback" not in response.text
+
+
+def test_chroma_failure_degrades_to_empty_retrieval(make_client):
+    class BrokenCollection:
+        def count(self):
+            return 0
+
+        def query(self, **kwargs):
+            raise RuntimeError("chroma connection refused")
+
+    client = make_client(collection=BrokenCollection())
+    response = client.post("/chat", json={"question": "q"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["data"]["agents"]["retrieval"]["chunks_found"] == 0
+    assert body["data"]["agents"]["evaluation"]["dropped"] == 0
 
 
 def test_unexpected_error_hides_internal_details(make_client):
-    def broken_llm(prompt, model=None):
+    def broken_embedder(texts):
         raise RuntimeError("数据库密码是 secret")
 
-    client = make_client(llm=broken_llm)
+    client = make_client(embedder=broken_embedder)
     response = client.post("/chat", json={"question": "q"})
 
     assert response.status_code == 500

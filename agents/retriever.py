@@ -1,4 +1,9 @@
-"""检索 Agent：向量召回 top-k + 余弦相似度二次重排序。"""
+"""检索 Agent：向量召回 top-k + 余弦相似度二次重排序。
+
+降级策略：向量库不可用时返回空列表，让上层继续走"无资料"分支，
+不把 ChromaDB 的连接异常抛给 API 层。
+"""
+import logging
 import time
 
 import numpy as np
@@ -15,14 +20,26 @@ def retrieve(question: str, col, get_embedding, top_k: int = 5,
     """
     返回 [{'index': i, 'text': str, 'score': float}, ...]，按余弦相似度降序。
     流程：问题向量化 → ChromaDB 召回 top_k → 用问题向量与每块向量算余弦相似度重排序。
+
+    向量化失败（网络/模型异常）向上抛出，由 API 层转为结构化错误；
+    ChromaDB 查询失败则降级为空列表。
     """
     t0 = time.time()
     q_vec = get_embedding(question)
-    res = col.query(
-        query_embeddings=[q_vec],
-        n_results=top_k,
-        include=["documents", "embeddings", "distances"],
-    )
+
+    try:
+        res = col.query(
+            query_embeddings=[q_vec],
+            n_results=top_k,
+            include=["documents", "embeddings", "distances"],
+        )
+    except Exception as exc:
+        if log_event:
+            log_event("retrieval_degraded", level=logging.WARNING,
+                      request_id=request_id, query=question,
+                      error=type(exc).__name__, detail=str(exc)[:200])
+        return []
+
     docs = res["documents"][0] if res and res.get("documents") else []
     embs = res["embeddings"][0] if res and res.get("embeddings") is not None else []
 

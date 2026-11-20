@@ -16,6 +16,11 @@ class StubCollection:
         }
 
 
+class BrokenCollection:
+    def query(self, query_embeddings, n_results, include):
+        raise RuntimeError("chroma connection refused")
+
+
 def test_retrieve_reranks_by_cosine_and_renumbers():
     col = StubCollection(["a", "b", "c"], [[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]])
     events = []
@@ -39,3 +44,17 @@ def test_retrieve_reranks_by_cosine_and_renumbers():
 def test_retrieve_returns_empty_when_collection_has_no_documents():
     col = StubCollection([], [])
     assert retrieve("问题", col, lambda text: [1.0, 0.0]) == []
+
+
+def test_retrieve_degrades_to_empty_list_on_vector_store_failure():
+    events = []
+
+    ranked = retrieve("问题", BrokenCollection(), lambda text: [1.0, 0.0],
+                      log_event=lambda event_type, **fields: events.append((event_type, fields)),
+                      request_id="rid-2")
+
+    assert ranked == []
+    event_type, fields = events[0]
+    assert event_type == "retrieval_degraded"
+    assert fields["request_id"] == "rid-2"
+    assert fields["error"] == "RuntimeError"

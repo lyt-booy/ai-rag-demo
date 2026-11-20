@@ -1,4 +1,4 @@
-from agents.generator import generate
+from agents.generator import FALLBACK_ANSWER, generate
 
 
 def test_generate_extracts_only_valid_citations():
@@ -31,3 +31,21 @@ def test_generate_handles_empty_context():
     answer, sources, _ = generate("问题", [], llm)
     assert answer == "根据提供的资料未找到相关内容"
     assert sources == []
+
+
+def test_generate_degrades_when_llm_unavailable():
+    def llm(prompt, model=None):
+        raise RuntimeError("connection timeout")
+
+    events = []
+    answer, sources, usage = generate(
+        "问题", [{"index": 1, "text": "甲"}], llm,
+        log_event=lambda event_type, **fields: events.append((event_type, fields)),
+        request_id="rid-4")
+
+    assert answer == FALLBACK_ANSWER == "抱歉，生成服务暂时不可用"
+    assert sources == []
+    assert usage["prompt_tokens"] == 0
+    assert usage["completion_tokens"] == 0
+    assert events[0][0] == "generation_degraded"
+    assert events[0][1]["request_id"] == "rid-4"

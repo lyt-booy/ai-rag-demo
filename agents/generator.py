@@ -1,4 +1,8 @@
-"""生成 Agent：组装 RAG Prompt → 生成答案 → 提取引用片段编号（来源可追溯）。"""
+"""生成 Agent：组装 RAG Prompt → 生成答案 → 提取引用片段编号（来源可追溯）。
+
+降级策略：生成模型不可用（超时/非 200）时返回固定友好提示，不抛异常。
+"""
+import logging
 import re
 import time
 
@@ -15,6 +19,8 @@ PROMPT = """你是知识库问答助手。请只根据下面的资料回答用�
 - 如果资料中没有相关信息，明确回答"根据提供的资料未找到相关内容"
 - 回答要准确、简洁、有条理"""
 
+FALLBACK_ANSWER = "抱歉，生成服务暂时不可用"
+
 
 def generate(question: str, relevant: list, call_generation,
              log_event=None, request_id: str = "") -> tuple:
@@ -24,8 +30,22 @@ def generate(question: str, relevant: list, call_generation,
     """
     t0 = time.time()
     context = "\n".join(f"[{d['index']}] {d['text']}" for d in relevant) or "(无可用资料)"
-    r = call_generation(PROMPT.format(question=question, context=context))
-    answer = r["content"]
+
+    try:
+        r = call_generation(PROMPT.format(question=question, context=context))
+        answer = r["content"]
+    except Exception as exc:
+        duration_ms = round((time.time() - t0) * 1000, 1)
+        if log_event:
+            log_event("generation_degraded", level=logging.WARNING,
+                      request_id=request_id,
+                      error=type(exc).__name__, detail=str(exc)[:200],
+                      duration_ms=duration_ms)
+        return FALLBACK_ANSWER, [], {
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "duration_ms": duration_ms,
+        }
 
     # 从回答中解析 [n] 引用，映射回资料编号
     cited = sorted({int(n) for n in re.findall(r"\[(\d+)\]", answer)})
