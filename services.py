@@ -33,7 +33,11 @@ def build_embedder(settings):
     dashscope.api_key = settings.DASHSCOPE_API_KEY
 
     def embed(texts: list[str]) -> list[list[float]]:
-        resp = dashscope.TextEmbedding.call(model=settings.EMBEDDING_MODEL, input=texts)
+        try:
+            resp = dashscope.TextEmbedding.call(model=settings.EMBEDDING_MODEL, input=texts)
+        except Exception as exc:
+            # 网络超时、连接失败等统一转为结构化错误（502 + code 3001）
+            raise UpstreamError(f"向量模型调用失败: {exc}") from exc
         if resp.status_code != 200:
             raise UpstreamError(f"向量模型调用失败: {resp.code} {resp.message}")
         try:
