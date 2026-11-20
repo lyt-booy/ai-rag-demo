@@ -30,10 +30,10 @@ def _ms(start: float) -> float:
 # ---------- 外部依赖构建 ----------
 def build_embedder(settings):
     """返回批量向量化函数：texts -> list[list[float]]。"""
-    dashscope.api_key = settings.api_key
+    dashscope.api_key = settings.DASHSCOPE_API_KEY
 
     def embed(texts: list[str]) -> list[list[float]]:
-        resp = dashscope.TextEmbedding.call(model=settings.emb_model, input=texts)
+        resp = dashscope.TextEmbedding.call(model=settings.EMBEDDING_MODEL, input=texts)
         if resp.status_code != 200:
             raise UpstreamError(f"向量模型调用失败: {resp.code} {resp.message}")
         try:
@@ -46,20 +46,20 @@ def build_embedder(settings):
 
 def build_llm(settings):
     """返回生成函数：call_generation(prompt, model=None) -> usage dict。"""
-    dashscope.api_key = settings.api_key
+    dashscope.api_key = settings.DASHSCOPE_API_KEY
     headers = {
-        "Authorization": f"Bearer {settings.api_key}",
+        "Authorization": f"Bearer {settings.DASHSCOPE_API_KEY}",
         "Content-Type": "application/json",
     }
 
     def call_generation(prompt: str, model: str | None = None) -> dict:
         payload = {
-            "model": model or settings.gen_model,
+            "model": model or settings.GENERATOR_MODEL,
             "messages": [{"role": "user", "content": prompt}],
         }
         try:
-            with httpx.Client(timeout=settings.request_timeout_s) as cli:
-                response = cli.post(settings.llm_base_url, headers=headers, json=payload)
+            with httpx.Client(timeout=settings.REQUEST_TIMEOUT_S) as cli:
+                response = cli.post(settings.LLM_BASE_URL, headers=headers, json=payload)
                 response.raise_for_status()
         except httpx.HTTPError as exc:
             raise UpstreamError(f"生成模型调用失败: {exc}") from exc
@@ -82,8 +82,8 @@ def build_collection(settings):
     try:
         import chromadb
 
-        client = chromadb.PersistentClient(path=settings.chroma_path)
-        return client.get_or_create_collection(settings.collection_name)
+        client = chromadb.PersistentClient(path=settings.CHROMA_PATH)
+        return client.get_or_create_collection(settings.COLLECTION_NAME)
     except Exception as exc:
         raise VectorStoreError(f"向量库初始化失败: {exc}") from exc
 
@@ -108,12 +108,12 @@ def split_chunks(text: str, chunk_size: int) -> list[str]:
 
 def ingest_pdf(raw: bytes, filename: str, collection, embedder, settings) -> dict:
     """校验 -> 解析 -> 切块 -> 向量化 -> 入库，返回 pages/chunks 统计。"""
-    if len(raw) > settings.max_upload_bytes:
-        limit_mb = settings.max_upload_bytes // (1024 * 1024)
+    if len(raw) > settings.MAX_UPLOAD_BYTES:
+        limit_mb = settings.MAX_UPLOAD_BYTES // (1024 * 1024)
         raise FileTooLargeError(f"文件过大，限制{limit_mb}MB")
 
     text, pages = extract_pdf_text(raw)
-    chunks = split_chunks(text, settings.chunk_size)
+    chunks = split_chunks(text, settings.CHUNK_SIZE)
     embeddings = embedder(chunks)
 
     upload_id = uuid.uuid4().hex[:8]
@@ -138,12 +138,12 @@ def run_chat(question: str, collection, embedder, llm, settings,
 
     step = time.perf_counter()
     docs = retrieve(question, collection, lambda text: embedder([text])[0],
-                    top_k=settings.top_k, log_event=log_event, request_id=request_id)
+                    top_k=settings.TOP_K, log_event=log_event, request_id=request_id)
     retrieval_ms = _ms(step)
 
     step = time.perf_counter()
-    relevant = evaluate(question, docs, llm, settings.evaluator_model,
-                        fallback_model=settings.gen_model,
+    relevant = evaluate(question, docs, llm, settings.EVALUATOR_MODEL,
+                        fallback_model=settings.GENERATOR_MODEL,
                         log_event=log_event, request_id=request_id)
     evaluation_ms = _ms(step)
 

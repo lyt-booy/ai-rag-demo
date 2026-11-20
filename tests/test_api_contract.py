@@ -24,7 +24,7 @@ def test_chat_success_contract(client):
     assert body["sources"] == [1]
     assert body["agents"]["retrieval"] == {"chunks_found": 2, "scores": [1.0, 0.0]}
     assert body["agents"]["evaluation"] == {"model": "qwen-turbo", "kept": [1, 2], "dropped": 0}
-    assert body["agents"]["generation"]["model"] == "qwen-plus"
+    assert body["agents"]["generation"]["model"] == "qwen3.5-turbo"
     assert set(body["timings"]) == {"retrieval_ms", "evaluation_ms", "generation_ms", "total_ms"}
     assert len(body["request_id"]) == 8
 
@@ -77,7 +77,7 @@ def test_unexpected_error_hides_internal_details(make_client):
 
 
 def test_rate_limit_returns_429_contract(make_client):
-    client = make_client(overrides={"rate_limit_per_min": 1})
+    client = make_client(overrides={"RATE_LIMIT_PER_MIN": 1})
 
     assert client.post("/chat", json={"question": "q"}).status_code == 200
     response = client.post("/chat", json={"question": "q"})
@@ -90,7 +90,7 @@ def test_rate_limit_returns_429_contract(make_client):
 
 
 def test_upload_too_large_is_rejected(make_client):
-    client = make_client(overrides={"max_upload_bytes": 8})
+    client = make_client(overrides={"MAX_UPLOAD_BYTES": 8})
     response = client.post(
         "/upload", files={"file": ("a.pdf", b"0123456789", "application/pdf")})
 
@@ -132,7 +132,7 @@ def test_health_reports_unhealthy_without_leaking_details(make_client):
 
 
 def test_metrics_endpoint_contract(make_client):
-    client = make_client(overrides={"rate_limit_per_min": 1})
+    client = make_client(overrides={"RATE_LIMIT_PER_MIN": 1})
     client.post("/chat", json={"question": "q"})
     client.post("/chat", json={"question": "q"})
 

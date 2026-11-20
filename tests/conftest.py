@@ -1,8 +1,13 @@
 """测试公共夹具：全部使用替身，不触发真实模型调用或向量库 IO。"""
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 
-from config import Settings
+# 测试不依赖真实 .env：在导入 config 前注入占位密钥
+os.environ.setdefault("DASHSCOPE_API_KEY", "test-key")
+
+from config import Settings  # noqa: E402
 
 
 class FakeCollection:
@@ -49,9 +54,9 @@ def make_llm(answer="根据资料 [1] 可知。", verdict="YES"):
 def settings(tmp_path):
     return Settings(
         _env_file=None,
-        dashscope_api_key="test-key",
-        log_dir=str(tmp_path / "logs"),
-        chroma_path=str(tmp_path / "chroma"),
+        DASHSCOPE_API_KEY="test-key",
+        LOG_DIR=str(tmp_path / "logs"),
+        CHROMA_PATH=str(tmp_path / "chroma"),
     )
 
 

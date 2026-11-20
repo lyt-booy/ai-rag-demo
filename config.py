@@ -1,10 +1,8 @@
-"""集中配置：所有可变参数统一从环境变量/.env 读取，禁止在业务代码中硬编码。
+"""统一配置入口：所有可变参数集中管理，业务代码不再出现 os.getenv/os.environ。
 
-环境变量与字段同名（大小写不敏感），例如 DASHSCOPE_API_KEY -> dashscope_api_key。
+环境变量名与字段同名（如 DASHSCOPE_API_KEY），缺少必填项时导入即报错退出。
 """
-from functools import lru_cache
-
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,43 +14,36 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # ---- 密钥 ----
-    dashscope_api_key: SecretStr = Field(..., description="DashScope API Key")
+    # ---- 密钥（必填）----
+    DASHSCOPE_API_KEY: str
 
     # ---- 模型 ----
-    emb_model: str = "text-embedding-v3"
-    gen_model: str = "qwen-plus"
-    evaluator_model: str = "qwen-turbo"
-    llm_base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
+    EMBEDDING_MODEL: str = "text-embedding-v3"
+    GENERATOR_MODEL: str = "qwen3.5-turbo"
+    EVALUATOR_MODEL: str = "qwen-turbo"
+    LLM_BASE_URL: str = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
 
     # ---- 存储与日志 ----
-    chroma_path: str = "/data/chroma_db"
-    collection_name: str = "pdf_demo"
-    log_dir: str = "/app/logs"
-    log_level: str = "INFO"
+    CHROMA_PATH: str = "./chroma_data"
+    COLLECTION_NAME: str = "pdf_demo"
+    LOG_DIR: str = "./logs"
+    LOG_LEVEL: str = "INFO"
 
     # ---- 业务参数 ----
-    rate_limit_per_min: int = Field(10, ge=0, description="每个客户端每分钟 /chat 次数上限")
-    chunk_size: int = Field(500, gt=0, description="PDF 切块字符数")
-    top_k: int = Field(5, gt=0, description="向量召回条数")
-    request_timeout_s: float = Field(60.0, gt=0, description="上游模型调用超时（秒）")
-    max_upload_bytes: int = Field(10 * 1024 * 1024, gt=0, description="上传文件大小上限（字节）")
-    metrics_sample_limit: int = Field(1000, gt=0, description="性能采样窗口大小")
+    RATE_LIMIT_PER_MIN: int = Field(10, ge=0, description="每个客户端每分钟 /chat 次数上限")
+    CHUNK_SIZE: int = Field(500, gt=0, description="PDF 切块字符数")
+    TOP_K: int = Field(5, gt=0, description="向量召回条数")
+    REQUEST_TIMEOUT_S: float = Field(60.0, gt=0, description="上游模型调用超时（秒）")
+    MAX_UPLOAD_BYTES: int = Field(10 * 1024 * 1024, gt=0, description="上传文件大小上限（字节）")
+    METRICS_SAMPLE_LIMIT: int = Field(1000, gt=0, description="性能采样窗口大小")
 
-    @field_validator("dashscope_api_key")
+    @field_validator("DASHSCOPE_API_KEY")
     @classmethod
-    def _api_key_not_empty(cls, value: SecretStr) -> SecretStr:
-        if not value.get_secret_value().strip():
+    def _api_key_not_empty(cls, value: str) -> str:
+        if not value.strip():
             raise ValueError("DASHSCOPE_API_KEY 不能为空")
         return value
 
-    @property
-    def api_key(self) -> str:
-        """供需要明文字符串的调用方使用（dashscope/httpx）。"""
-        return self.dashscope_api_key.get_secret_value()
 
-
-@lru_cache
-def get_settings() -> Settings:
-    """进程级单例；测试中可直接构造 Settings 或调用 cache_clear()。"""
-    return Settings()
+# 进程级唯一配置实例：缺少必填项时导入即失败（服务启动立即退出）
+settings = Settings()
