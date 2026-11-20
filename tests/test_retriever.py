@@ -1,3 +1,4 @@
+import logging
 import math
 
 from agents.retriever import retrieve
@@ -58,3 +59,13 @@ def test_retrieve_degrades_to_empty_list_on_vector_store_failure():
     assert event_type == "retrieval_degraded"
     assert fields["request_id"] == "rid-2"
     assert fields["error"] == "RuntimeError"
+
+
+def test_retrieve_logs_human_readable_timing(caplog):
+    col = StubCollection(["a"], [[1.0, 0.0]])
+
+    with caplog.at_level(logging.INFO, logger="rag"):
+        retrieve("问题", col, lambda text: [1.0, 0.0])
+
+    assert "Retriever 耗时" in caplog.text
+    assert "召回 1 条" in caplog.text

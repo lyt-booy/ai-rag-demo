@@ -5,6 +5,8 @@
 import logging
 import time
 
+from middleware.logging_config import log_timing
+
 PROMPT = "请判断以下资料是否与问题相关，只回答YES或NO。\n问题：{q}\n资料：{doc}"
 
 
@@ -24,7 +26,7 @@ def evaluate(question: str, docs: list, call_generation, eval_model: str,
     对每个召回块调用便宜模型判断相关性，返回过滤后的块列表（保持原 index 编号）。
     任一判断失败（含回退仍失败）则整体降级：放行全部片段。
     """
-    t0 = time.time()
+    t0 = time.perf_counter()
     kept, dropped = [], []
     try:
         for d in docs:
@@ -35,6 +37,8 @@ def evaluate(question: str, docs: list, call_generation, eval_model: str,
             else:
                 dropped.append({"index": d["index"], "verdict": raw.strip()[:20]})
     except Exception as exc:
+        elapsed = time.perf_counter() - t0
+        log_timing("Evaluator", elapsed, 放行=f"{len(docs)} 条", 状态="评估降级")
         if log_event:
             log_event("evaluation_degraded", level=logging.WARNING,
                       request_id=request_id, model=eval_model,
@@ -42,10 +46,12 @@ def evaluate(question: str, docs: list, call_generation, eval_model: str,
                       error=type(exc).__name__, detail=str(exc)[:200])
         return list(docs)
 
+    elapsed = time.perf_counter() - t0
+    log_timing("Evaluator", elapsed, 保留=f"{len(kept)}/{len(docs)} 条")
     if log_event:
         log_event("evaluation", request_id=request_id,
                   model=eval_model,
                   input_chunks=len(docs), kept=[d["index"] for d in kept],
                   dropped=dropped,
-                  duration_ms=round((time.time() - t0) * 1000, 1))
+                  duration_ms=round(elapsed * 1000, 1))
     return kept

@@ -3,6 +3,7 @@
 测试时可通过依赖注入传入 collection/embedder/llm 替身，
 避免单元测试触发真实模型调用或向量库 IO。
 """
+import logging
 import time
 import uuid
 
@@ -157,6 +158,14 @@ def create_app(settings: Settings | None = None, *, collection=None,
 
         for stage, value in timings.items():
             app.state.metrics.record_stage(stage, value)
+
+        logging.getLogger("rag").info(
+            "Chat 总耗时 %.3fs, Retriever %.3fs, Evaluator %.3fs, Generator %.3fs",
+            timings["total_ms"] / 1000,
+            timings["retrieval_ms"] / 1000,
+            timings["evaluation_ms"] / 1000,
+            timings["generation_ms"] / 1000,
+        )
 
         log_event("answer", request_id=request_id,
                   answer_preview=result["answer"][:120],

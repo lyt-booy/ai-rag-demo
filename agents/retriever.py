@@ -8,6 +8,8 @@ import time
 
 import numpy as np
 
+from middleware.logging_config import log_timing
+
 
 def _cosine(a: list, b: list) -> float:
     a, b = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
@@ -24,7 +26,7 @@ def retrieve(question: str, col, get_embedding, top_k: int = 5,
     向量化失败（网络/模型异常）向上抛出，由 API 层转为结构化错误；
     ChromaDB 查询失败则降级为空列表。
     """
-    t0 = time.time()
+    t0 = time.perf_counter()
     q_vec = get_embedding(question)
 
     try:
@@ -34,6 +36,8 @@ def retrieve(question: str, col, get_embedding, top_k: int = 5,
             include=["documents", "embeddings", "distances"],
         )
     except Exception as exc:
+        elapsed = time.perf_counter() - t0
+        log_timing("Retriever", elapsed, 召回="0 条（向量库降级）")
         if log_event:
             log_event("retrieval_degraded", level=logging.WARNING,
                       request_id=request_id, query=question,
@@ -54,9 +58,11 @@ def retrieve(question: str, col, get_embedding, top_k: int = 5,
     for i, item in enumerate(ranked):
         item["index"] = i + 1
 
+    elapsed = time.perf_counter() - t0
+    log_timing("Retriever", elapsed, 召回=f"{len(ranked)} 条")
     if log_event:
         log_event("retrieval", request_id=request_id, query=question,
                   chunks_found=len(ranked),
                   scores=[x["score"] for x in ranked],
-                  duration_ms=round((time.time() - t0) * 1000, 1))
+                  duration_ms=round(elapsed * 1000, 1))
     return ranked

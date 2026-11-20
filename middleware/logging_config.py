@@ -52,6 +52,12 @@ def log_event(event_type: str, level: int = None, **fields):
         ensure_ascii=False, default=str))
 
 
+def log_timing(agent: str, seconds: float, **fields) -> None:
+    """输出 Agent 入口/出口耗时，例如：Retriever 耗时 0.123s, 召回 5 条。"""
+    detail = "".join(f", {key} {value}" for key, value in fields.items())
+    logging.getLogger("rag").info(f"{agent} 耗时 {seconds:.3f}s{detail}")
+
+
 def log_error(event_type: str = "error", exc: BaseException = None, **fields):
     """记录异常：ERROR 级别 + 堆栈。"""
     logging.getLogger("rag").error(

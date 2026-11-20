@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import services
 from errors import UpstreamError
@@ -191,6 +192,15 @@ def test_metrics_endpoint_contract(make_client):
     assert data["http"]["by_path"] == {"/chat": 2}
     assert data["errors"]["by_code"] == {"4001": 1}
     assert data["stages"]["retrieval_ms"]["count"] == 1
+
+
+def test_chat_logs_each_agent_and_total_duration(make_client, settings):
+    client = make_client()
+    assert client.post("/chat", json={"question": "q"}).status_code == 200
+
+    log_text = (Path(settings.LOG_DIR) / "app.log").read_text(encoding="utf-8")
+    for label in ("Retriever 耗时", "Evaluator 耗时", "Generator 耗时", "Chat 总耗时"):
+        assert label in log_text
 
 
 def test_openapi_exposes_interface_contract(client):

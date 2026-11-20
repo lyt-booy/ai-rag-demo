@@ -1,3 +1,5 @@
+import logging
+
 from agents.evaluator import evaluate
 
 DOCS = [
@@ -58,3 +60,14 @@ def test_evaluate_logs_kept_and_dropped():
     assert fields["kept"] == []
     assert [item["index"] for item in fields["dropped"]] == [1, 2]
     assert fields["request_id"] == "rid-2"
+
+
+def test_evaluate_logs_human_readable_timing(caplog):
+    def llm(prompt, model=None):
+        return {"content": "YES"}
+
+    with caplog.at_level(logging.INFO, logger="rag"):
+        evaluate("问题", DOCS, llm, "qwen-turbo")
+
+    assert "Evaluator 耗时" in caplog.text
+    assert "保留 2/2 条" in caplog.text

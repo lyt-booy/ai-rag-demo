@@ -1,3 +1,5 @@
+import logging
+
 from agents.generator import FALLBACK_ANSWER, generate
 
 
@@ -49,3 +51,14 @@ def test_generate_degrades_when_llm_unavailable():
     assert usage["completion_tokens"] == 0
     assert events[0][0] == "generation_degraded"
     assert events[0][1]["request_id"] == "rid-4"
+
+
+def test_generate_logs_human_readable_timing(caplog):
+    def llm(prompt, model=None):
+        return {"content": "答案 [1]", "prompt_tokens": 1, "completion_tokens": 1}
+
+    with caplog.at_level(logging.INFO, logger="rag"):
+        generate("问题", [{"index": 1, "text": "甲"}], llm)
+
+    assert "Generator 耗时" in caplog.text
+    assert "引用 1 处" in caplog.text
