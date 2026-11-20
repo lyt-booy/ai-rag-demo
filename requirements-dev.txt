@@ -1,0 +1,3 @@
+# 开发/测试依赖（不进入运行镜像）
+-r requirements.txt
+pytest>=8.0.0
