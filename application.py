@@ -11,21 +11,17 @@ from fastapi.middleware.cors import CORSMiddleware
 
 import services
 from config import Settings
-from errors import (
-    ErrorCode,
-    RateLimitedError,
-    error_response,
-    register_exception_handlers,
-)
+from errors import RateLimitedError, error_response, register_exception_handlers
 from metrics import Metrics
 from middleware.logging_config import log_event, setup_logging
 from middleware.rate_limiter import SlidingWindowRateLimiter
-from schemas import (
+from models.request import ChatRequest
+from models.response import (
     AgentsInfo,
     ChatChoice,
     ChatMessage,
-    ChatRequest,
     ChatResponse,
+    ErrorCode,
     ErrorResponse,
     EvaluationInfo,
     GenerationInfo,

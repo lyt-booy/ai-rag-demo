@@ -5,27 +5,13 @@
 - 5xx 响应绝不包含堆栈或内部实现细节；
 - 新增错误码时同步补充 ErrorCode 与对应 AppError 子类，保持错误码表唯一。
 """
-from enum import IntEnum
-
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from middleware.logging_config import log_error, log_event
-
-
-class ErrorCode(IntEnum):
-    INVALID_REQUEST = 40001
-    FILE_TOO_LARGE = 40002
-    PDF_NO_TEXT = 40003
-    PDF_PARSE_FAILED = 40004
-    NOT_FOUND = 40401
-    METHOD_NOT_ALLOWED = 40501
-    RATE_LIMITED = 42901
-    INTERNAL_ERROR = 50000
-    UPSTREAM_ERROR = 50201
-    VECTOR_STORE_ERROR = 50301
+from models.response import ErrorCode
 
 
 class AppError(Exception):

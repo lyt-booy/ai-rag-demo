@@ -1,6 +1,7 @@
 import json
 
-from errors import ErrorCode, FileTooLargeError, InternalError, error_response
+from errors import FileTooLargeError, InternalError, error_response
+from models.response import ErrorCode
 
 
 def test_error_response_has_stable_structure():

@@ -1,10 +1,23 @@
-"""接口契约：请求/响应的唯一事实来源，同时用于运行时校验与 OpenAPI 文档。"""
+"""响应体 Pydantic 模型与统一错误码。"""
+from enum import IntEnum
 from typing import Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
 
-# ---------- 通用 ----------
+class ErrorCode(IntEnum):
+    INVALID_REQUEST = 40001
+    FILE_TOO_LARGE = 40002
+    PDF_NO_TEXT = 40003
+    PDF_PARSE_FAILED = 40004
+    NOT_FOUND = 40401
+    METHOD_NOT_ALLOWED = 40501
+    RATE_LIMITED = 42901
+    INTERNAL_ERROR = 50000
+    UPSTREAM_ERROR = 50201
+    VECTOR_STORE_ERROR = 50301
+
+
 class ErrorResponse(BaseModel):
     error: str = Field(..., description="人类可读的错误信息")
     code: int = Field(..., description="业务错误码，例如 40002")
@@ -14,10 +27,6 @@ class ErrorResponse(BaseModel):
 
 
 # ---------- /chat ----------
-class ChatRequest(BaseModel):
-    question: str = Field(..., min_length=1, max_length=2000, description="用户问题")
-
-
 class ChatMessage(BaseModel):
     content: str
 
