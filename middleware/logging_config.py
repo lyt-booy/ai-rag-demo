@@ -21,7 +21,7 @@ _EVENT_LEVEL = {
 }
 
 
-def setup_logging(log_dir: str) -> logging.Logger:
+def setup_logging(log_dir: str, level: str = "INFO") -> logging.Logger:
     """初始化 root logger（控制台 + 轮转文件），返回名为 'rag' 的业务 logger。"""
     os.makedirs(log_dir, exist_ok=True)
     formatter = logging.Formatter(LOG_FORMAT)
@@ -34,7 +34,7 @@ def setup_logging(log_dir: str) -> logging.Logger:
     for h in handlers:
         h.setFormatter(formatter)
     root_logger = logging.getLogger()
-    root_logger.setLevel(logging.INFO)
+    root_logger.setLevel(getattr(logging, level.upper(), logging.INFO))
     root_logger.handlers = handlers
     return logging.getLogger("rag")
 
