@@ -1,7 +1,7 @@
-"""统一错误码与异常兜底。
+"""统一异常兜底：所有异常转换为 models.response.APIResponse 契约。
 
 约定：
-- 所有异常在服务端消化，对外只返回 {error, code, code_name, request_id, details?}；
+- 对外只返回 {code, msg, data}，失败时 code 见 ErrorCode；
 - 5xx 响应绝不包含堆栈或内部实现细节；
 - 新增错误码时同步补充 ErrorCode 与对应 AppError 子类，保持错误码表唯一。
 """
@@ -11,13 +11,13 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from middleware.logging_config import log_error, log_event
-from models.response import ErrorCode
+from models.response import APIResponse, ErrorCode
 
 
 class AppError(Exception):
     """业务异常基类：携带业务错误码与 HTTP 状态码。"""
 
-    code: ErrorCode = ErrorCode.INTERNAL_ERROR
+    code: ErrorCode = ErrorCode.LLM_CALL_FAILED
     status_code: int = 500
     default_message: str = "服务内部错误，请稍后重试"
 
@@ -40,13 +40,13 @@ class FileTooLargeError(AppError):
 
 
 class PdfNoTextError(AppError):
-    code = ErrorCode.PDF_NO_TEXT
+    code = ErrorCode.DOC_PARSE_ERROR
     status_code = 422
     default_message = "PDF 中未提取到文字（可能是扫描件）"
 
 
 class PdfParseError(AppError):
-    code = ErrorCode.PDF_PARSE_FAILED
+    code = ErrorCode.DOC_PARSE_ERROR
     status_code = 422
     default_message = "PDF 解析失败"
 
@@ -58,34 +58,34 @@ class RateLimitedError(AppError):
 
 
 class UpstreamError(AppError):
-    code = ErrorCode.UPSTREAM_ERROR
+    code = ErrorCode.LLM_CALL_FAILED
     status_code = 502
     default_message = "上游模型服务不可用"
 
 
 class VectorStoreError(AppError):
-    code = ErrorCode.VECTOR_STORE_ERROR
+    code = ErrorCode.RETRIEVE_TIMEOUT
     status_code = 503
     default_message = "向量库服务不可用"
 
 
 class InternalError(AppError):
-    code = ErrorCode.INTERNAL_ERROR
+    code = ErrorCode.LLM_CALL_FAILED
     status_code = 500
     default_message = "服务内部错误，请稍后重试"
 
 
 def error_response(error: AppError, request_id: str | None = None) -> JSONResponse:
-    """把 AppError 渲染为统一的结构化错误响应。"""
-    payload = {
-        "error": error.message,
-        "code": int(error.code),
-        "code_name": error.code.name,
-        "request_id": request_id,
-    }
-    if error.details:
-        payload["details"] = error.details
-    return JSONResponse(status_code=error.status_code, content=payload)
+    """把 AppError 渲染为统一响应包裹。"""
+    data = None
+    if request_id or error.details:
+        data = {}
+        if request_id:
+            data["request_id"] = request_id
+        if error.details:
+            data["details"] = error.details
+    payload = APIResponse(code=int(error.code), msg=error.message, data=data)
+    return JSONResponse(status_code=error.status_code, content=payload.model_dump())
 
 
 def _request_id(request: Request) -> str | None:
@@ -140,15 +140,14 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(StarletteHTTPException)
     async def _handle_http_error(request: Request, exc: StarletteHTTPException):
-        mapping = {
-            404: ErrorCode.NOT_FOUND,
-            405: ErrorCode.METHOD_NOT_ALLOWED,
-        }
-        error = AppError(exc.detail if isinstance(exc.detail, str) else "请求失败")
-        error.code = mapping.get(
-            exc.status_code,
-            ErrorCode.INVALID_REQUEST if exc.status_code < 500 else ErrorCode.INTERNAL_ERROR,
-        )
+        message = {
+            404: "接口不存在",
+            405: "请求方法不允许",
+        }.get(exc.status_code,
+              exc.detail if isinstance(exc.detail, str) else "请求失败")
+        error = AppError(message)
+        error.code = (ErrorCode.LLM_CALL_FAILED if exc.status_code >= 500
+                      else ErrorCode.INVALID_REQUEST)
         error.status_code = exc.status_code
         _record_error(request, error.code)
         _log(request, error)
@@ -157,6 +156,6 @@ def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(Exception)
     async def _handle_unexpected(request: Request, exc: Exception):
         # 堆栈只写服务端日志，响应体保持通用描述
-        _record_error(request, ErrorCode.INTERNAL_ERROR)
+        _record_error(request, ErrorCode.LLM_CALL_FAILED)
         log_error(exc=exc, request_id=_request_id(request), path=request.url.path)
         return error_response(InternalError(), _request_id(request))

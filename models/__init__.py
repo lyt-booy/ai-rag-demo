@@ -1,12 +1,12 @@
 """API 契约模型包：请求体、响应体与错误码。"""
 from .request import ChatRequest
 from .response import (
+    APIResponse,
     AgentsInfo,
     ChatChoice,
     ChatMessage,
     ChatResponse,
     ErrorCode,
-    ErrorResponse,
     ErrorMetrics,
     EvaluationInfo,
     GenerationInfo,
@@ -21,6 +21,7 @@ from .response import (
 
 __all__ = [
     "ChatRequest",
+    "APIResponse",
     "ChatMessage",
     "ChatChoice",
     "RetrievalInfo",
@@ -32,7 +33,6 @@ __all__ = [
     "UploadResponse",
     "HealthResponse",
     "ErrorCode",
-    "ErrorResponse",
     "LatencyStats",
     "HttpMetrics",
     "ErrorMetrics",

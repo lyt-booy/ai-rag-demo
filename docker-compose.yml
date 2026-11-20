@@ -14,7 +14,7 @@ services:
       - ./logs:/app/logs
     # 健康检查：调用 /health 业务端点（覆盖 Dockerfile 中的定义，编排层可见）
     healthcheck:
-      test: ["CMD", "python", "-c", "import requests,sys; r=requests.get('http://localhost:8000/health', timeout=3); sys.exit(0 if r.json().get('status')=='ok' else 1)"]
+      test: ["CMD", "python", "-c", "import requests,sys; r=requests.get('http://localhost:8000/health', timeout=3).json(); sys.exit(0 if r.get('data',{}).get('status')=='ok' else 1)"]
       interval: 30s
       timeout: 5s
       retries: 3

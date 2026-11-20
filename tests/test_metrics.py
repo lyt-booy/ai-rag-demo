@@ -7,7 +7,7 @@ def test_snapshot_aggregates_http_stages_and_errors():
         metrics.record_http("/chat", 200 if i < 4 else 500, duration)
     metrics.record_stage("retrieval_ms", 12.0)
     metrics.record_stage("retrieval_ms", 18.0)
-    metrics.record_error(40001)
+    metrics.record_error(4001)
 
     snapshot = metrics.snapshot()
 
@@ -19,7 +19,7 @@ def test_snapshot_aggregates_http_stages_and_errors():
     }
     assert snapshot["stages"]["retrieval_ms"]["count"] == 2
     assert snapshot["stages"]["retrieval_ms"]["avg_ms"] == 15.0
-    assert snapshot["errors"] == {"total": 1, "by_code": {"40001": 1}}
+    assert snapshot["errors"] == {"total": 1, "by_code": {"4001": 1}}
     assert snapshot["uptime_seconds"] >= 0
 
 

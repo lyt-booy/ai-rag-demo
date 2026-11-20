@@ -17,16 +17,15 @@ from middleware.logging_config import log_event, setup_logging
 from middleware.rate_limiter import SlidingWindowRateLimiter
 from models.request import ChatRequest
 from models.response import (
+    APIResponse,
     AgentsInfo,
     ChatChoice,
     ChatMessage,
     ChatResponse,
     ErrorCode,
-    ErrorResponse,
     EvaluationInfo,
     GenerationInfo,
     HealthResponse,
-    MetricsResponse,
     RetrievalInfo,
     Timings,
     UploadResponse,
@@ -34,7 +33,7 @@ from models.response import (
 
 # OpenAPI 中声明的通用错误响应契约
 ERROR_RESPONSES = {
-    status: {"model": ErrorResponse}
+    status: {"model": APIResponse}
     for status in (400, 413, 422, 429, 500, 502, 503)
 }
 
@@ -112,7 +111,7 @@ def create_app(settings: Settings | None = None, *, collection=None,
     register_exception_handlers(app)
 
     # ---------- 健康检查 ----------
-    @app.get("/health", response_model=HealthResponse)
+    @app.get("/health", response_model=APIResponse)
     def health():
         checks = {"api": "ok"}
         status = "ok"
@@ -123,15 +122,16 @@ def create_app(settings: Settings | None = None, *, collection=None,
             checks["chroma"] = f"fail: {type(exc).__name__}"
             status = "unhealthy"
         checks["dashscope"] = "configured" if settings.DASHSCOPE_API_KEY else "missing"
-        return HealthResponse(
+        data = HealthResponse(
             status=status,
             timestamp=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
             checks=checks,
             model=settings.GENERATOR_MODEL,
         )
+        return APIResponse(data=data.model_dump())
 
     # ---------- 上传：解析 PDF 入库 ----------
-    @app.post("/upload", response_model=UploadResponse, responses=ERROR_RESPONSES)
+    @app.post("/upload", response_model=APIResponse, responses=ERROR_RESPONSES)
     async def upload(request: Request, file: UploadFile):
         request_id = getattr(request.state, "request_id", uuid.uuid4().hex[:8])
         started = time.perf_counter()
@@ -141,11 +141,11 @@ def create_app(settings: Settings | None = None, *, collection=None,
         log_event("upload", request_id=request_id, file=file.filename, size=len(raw),
                   pages=stats["pages"], chunks=stats["chunks"],
                   duration_ms=round((time.perf_counter() - started) * 1000, 1))
-        return UploadResponse(msg="上传成功", chunks=stats["chunks"],
-                              chunk_count=stats["chunks"])
+        data = UploadResponse(msg="上传成功", chunk_count=stats["chunks"])
+        return APIResponse(data=data.model_dump())
 
     # ---------- 问答：多 Agent 流水线 ----------
-    @app.post("/chat", response_model=ChatResponse, responses=ERROR_RESPONSES)
+    @app.post("/chat", response_model=APIResponse, responses=ERROR_RESPONSES)
     async def chat(request: Request, payload: ChatRequest):
         request_id = getattr(request.state, "request_id", uuid.uuid4().hex[:8])
         result = services.run_chat(
@@ -163,7 +163,7 @@ def create_app(settings: Settings | None = None, *, collection=None,
                   total_duration_ms=timings["total_ms"],
                   sources=result["sources"])
 
-        return ChatResponse(
+        data = ChatResponse(
             choices=[ChatChoice(message=ChatMessage(content=result["answer"]))],
             answer=result["answer"],
             sources=result["sources"],
@@ -180,10 +180,11 @@ def create_app(settings: Settings | None = None, *, collection=None,
             timings=Timings(**timings),
             request_id=request_id,
         )
+        return APIResponse(data=data.model_dump())
 
     # ---------- 性能指标 ----------
-    @app.get("/metrics", response_model=MetricsResponse)
+    @app.get("/metrics", response_model=APIResponse)
     def metrics_endpoint():
-        return app.state.metrics.snapshot()
+        return APIResponse(data=app.state.metrics.snapshot())
 
     return app

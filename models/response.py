@@ -1,4 +1,4 @@
-"""响应体 Pydantic 模型与统一错误码。"""
+"""响应体 Pydantic 模型与统一错误码（接口契约的唯一事实来源）。"""
 from enum import IntEnum
 from typing import Dict, List, Optional
 
@@ -6,27 +6,23 @@ from pydantic import BaseModel, Field
 
 
 class ErrorCode(IntEnum):
-    INVALID_REQUEST = 40001
-    FILE_TOO_LARGE = 40002
-    PDF_NO_TEXT = 40003
-    PDF_PARSE_FAILED = 40004
-    NOT_FOUND = 40401
-    METHOD_NOT_ALLOWED = 40501
-    RATE_LIMITED = 42901
-    INTERNAL_ERROR = 50000
-    UPSTREAM_ERROR = 50201
-    VECTOR_STORE_ERROR = 50301
+    SUCCESS = 0
+    INVALID_REQUEST = 1000      # 参数校验失败 / 接口不存在
+    DOC_PARSE_ERROR = 1001      # 文档解析失败
+    FILE_TOO_LARGE = 1002       # 文件超过大小限制
+    RETRIEVE_TIMEOUT = 2001     # 检索超时 / 向量库不可用
+    LLM_CALL_FAILED = 3001      # LLM 调用失败 / 未捕获异常
+    RATE_LIMITED = 4001         # 请求超限
 
 
-class ErrorResponse(BaseModel):
-    error: str = Field(..., description="人类可读的错误信息")
-    code: int = Field(..., description="业务错误码，例如 40002")
-    code_name: str = Field(..., description="错误码符号名，例如 FILE_TOO_LARGE")
-    request_id: Optional[str] = Field(None, description="请求追踪 ID")
-    details: Optional[dict] = Field(None, description="可选的补充信息（如字段校验明细）")
+class APIResponse(BaseModel):
+    """统一响应包裹：成功 code=0，失败 code 见 ErrorCode。"""
+    code: int = 0
+    msg: str = "success"
+    data: Optional[dict] = None
 
 
-# ---------- /chat ----------
+# ---------- /chat 的 data 载荷 ----------
 class ChatMessage(BaseModel):
     content: str
 
@@ -75,14 +71,13 @@ class ChatResponse(BaseModel):
     request_id: str
 
 
-# ---------- /upload ----------
+# ---------- /upload 的 data 载荷 ----------
 class UploadResponse(BaseModel):
     msg: str
-    chunks: int
     chunk_count: int
 
 
-# ---------- /health ----------
+# ---------- /health 的 data 载荷 ----------
 class HealthResponse(BaseModel):
     status: str
     timestamp: str
@@ -90,7 +85,7 @@ class HealthResponse(BaseModel):
     model: str
 
 
-# ---------- /metrics ----------
+# ---------- /metrics 的 data 载荷 ----------
 class LatencyStats(BaseModel):
     count: int
     avg_ms: float

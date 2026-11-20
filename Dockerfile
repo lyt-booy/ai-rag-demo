@@ -24,6 +24,6 @@ EXPOSE 8000
 
 # 健康检查：调用 /health 业务健康端点（含 ChromaDB/密钥检查），非 200 即 unhealthy
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
-    CMD python -c "import requests,sys; r=requests.get('http://localhost:8000/health', timeout=3); sys.exit(0 if r.json().get('status')=='ok' else 1)" || exit 1
+    CMD python -c "import requests,sys; r=requests.get('http://localhost:8000/health', timeout=3).json(); sys.exit(0 if r.get('data',{}).get('status')=='ok' else 1)" || exit 1
 
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
