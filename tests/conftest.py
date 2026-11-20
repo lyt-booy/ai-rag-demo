@@ -1,5 +1,6 @@
 """测试公共夹具：全部使用替身，不触发真实模型调用或向量库 IO。"""
 import os
+from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -48,6 +49,36 @@ def make_llm(answer="根据资料 [1] 可知。", verdict="YES"):
         return {"content": content, "prompt_tokens": 10, "completion_tokens": 5}
 
     return call_generation
+
+
+@pytest.fixture
+def mock_embedding():
+    """模拟 DashScope Embedding 返回固定向量，杜绝真实 HTTP 请求与计费。"""
+    def _call(model, input):
+        response = MagicMock()
+        response.status_code = 200
+        response.output = {"embeddings": [{"embedding": [0.1] * 8} for _ in input]}
+        return response
+
+    with patch("dashscope.TextEmbedding.call", side_effect=_call) as mock:
+        yield mock
+
+
+@pytest.fixture
+def mock_llm():
+    """模拟 LLM 返回固定文本，杜绝真实 HTTP 请求与计费。"""
+    response = MagicMock()
+    response.raise_for_status.return_value = None
+    response.json.return_value = {
+        "choices": [{"message": {"content": "这是模拟答案"}}],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+    }
+    client = MagicMock()
+    client.__enter__.return_value = client
+    client.post.return_value = response
+
+    with patch("services.httpx.Client", return_value=client) as mock:
+        yield mock
 
 
 @pytest.fixture

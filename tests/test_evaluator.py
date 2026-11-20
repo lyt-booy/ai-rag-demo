@@ -1,4 +1,5 @@
 import logging
+from unittest.mock import MagicMock
 
 from agents.evaluator import evaluate
 
@@ -43,6 +44,22 @@ def test_evaluate_passes_all_chunks_when_llm_fails():
     assert events[0][0] == "evaluation_degraded"
     assert events[0][1]["input_chunks"] == 2
     assert events[0][1]["error"] == "RuntimeError"
+
+
+def test_evaluate_filters_irrelevant_documents():
+    """无关文档应被过滤（对应验收示例）。"""
+    docs = [
+        {"index": 1, "text": "今天天气很好", "score": 0.9},
+        {"index": 2, "text": "RAG是一种检索增强生成技术", "score": 0.8},
+    ]
+    call_generation = MagicMock(side_effect=lambda prompt, model=None: {
+        "content": "YES" if "RAG是一种检索增强生成技术" in prompt else "NO",
+    })
+
+    result = evaluate("什么是RAG？", docs, call_generation, "qwen-turbo")
+
+    assert len(result) == 1
+    assert "RAG" in result[0]["text"]
 
 
 def test_evaluate_logs_kept_and_dropped():
