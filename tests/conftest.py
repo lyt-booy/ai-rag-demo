@@ -1,0 +1,99 @@
+"""测试公共夹具：全部使用替身，不触发真实模型调用或向量库 IO。"""
+import pytest
+from fastapi.testclient import TestClient
+
+from config import Settings
+
+
+class FakeCollection:
+    def __init__(self, documents=None, embeddings=None):
+        self.documents = documents or []
+        self.embeddings = embeddings or []
+        self.added = []
+
+    def query(self, query_embeddings, n_results, include):
+        return {
+            "documents": [self.documents[:n_results]],
+            "embeddings": [self.embeddings[:n_results]],
+            "distances": [[0.0] * min(n_results, len(self.documents))],
+        }
+
+    def count(self):
+        return len(self.documents)
+
+    def add(self, documents, embeddings, metadatas, ids):
+        self.added.append({
+            "documents": documents,
+            "embeddings": embeddings,
+            "metadatas": metadatas,
+            "ids": ids,
+        })
+
+
+def make_embedder(vector=(1.0, 0.0)):
+    def embed(texts):
+        return [list(vector) for _ in texts]
+
+    return embed
+
+
+def make_llm(answer="根据资料 [1] 可知。", verdict="YES"):
+    def call_generation(prompt, model=None):
+        content = verdict if "只回答YES或NO" in prompt else answer
+        return {"content": content, "prompt_tokens": 10, "completion_tokens": 5}
+
+    return call_generation
+
+
+@pytest.fixture
+def settings(tmp_path):
+    return Settings(
+        _env_file=None,
+        dashscope_api_key="test-key",
+        log_dir=str(tmp_path / "logs"),
+        chroma_path=str(tmp_path / "chroma"),
+    )
+
+
+@pytest.fixture
+def fake_collection():
+    return FakeCollection(
+        documents=["doc-a", "doc-b"],
+        embeddings=[[1.0, 0.0], [0.0, 1.0]],
+    )
+
+
+@pytest.fixture
+def fake_embedder():
+    return make_embedder()
+
+
+@pytest.fixture
+def fake_llm():
+    return make_llm()
+
+
+@pytest.fixture
+def make_client(settings):
+    """按需构造应用；支持覆盖配置或注入异常替身。"""
+    def _make(*, collection=None, embedder=None, llm=None, overrides=None):
+        from application import create_app
+
+        cfg = settings.model_copy(update=overrides or {})
+        app = create_app(
+            cfg,
+            collection=collection if collection is not None else FakeCollection(
+                documents=["doc-a", "doc-b"],
+                embeddings=[[1.0, 0.0], [0.0, 1.0]],
+            ),
+            embedder=embedder or make_embedder(),
+            llm=llm or make_llm(),
+        )
+        return TestClient(app, raise_server_exceptions=False)
+
+    return _make
+
+
+@pytest.fixture
+def client(make_client):
+    return make_client()

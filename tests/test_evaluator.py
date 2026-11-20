@@ -1,0 +1,55 @@
+import pytest
+
+from agents.evaluator import evaluate
+
+DOCS = [
+    {"index": 1, "text": "相关内容 A", "score": 0.9},
+    {"index": 2, "text": "无关内容 B", "score": 0.5},
+]
+
+
+def test_evaluate_keeps_only_yes_chunks():
+    def llm(prompt, model=None):
+        return {"content": "YES" if "相关内容 A" in prompt else "NO"}
+
+    kept = evaluate("问题", DOCS, llm, "qwen-turbo")
+    assert [d["index"] for d in kept] == [1]
+
+
+def test_evaluate_falls_back_when_primary_model_fails():
+    calls = []
+
+    def llm(prompt, model=None):
+        calls.append(model)
+        if model == "qwen-turbo":
+            raise RuntimeError("rate limited")
+        return {"content": "YES"}
+
+    kept = evaluate("问题", DOCS[:1], llm, "qwen-turbo", fallback_model="qwen-plus")
+    assert [d["index"] for d in kept] == [1]
+    assert calls == ["qwen-turbo", "qwen-plus"]
+
+
+def test_evaluate_raises_when_no_fallback_available():
+    def llm(prompt, model=None):
+        raise RuntimeError("rate limited")
+
+    with pytest.raises(RuntimeError):
+        evaluate("问题", DOCS[:1], llm, "qwen-turbo")
+
+
+def test_evaluate_logs_kept_and_dropped():
+    events = []
+
+    def llm(prompt, model=None):
+        return {"content": "NO"}
+
+    evaluate("问题", DOCS, llm, "qwen-turbo",
+             log_event=lambda event_type, **fields: events.append((event_type, fields)),
+             request_id="rid-2")
+
+    event_type, fields = events[0]
+    assert event_type == "evaluation"
+    assert fields["kept"] == []
+    assert [item["index"] for item in fields["dropped"]] == [1, 2]
+    assert fields["request_id"] == "rid-2"
