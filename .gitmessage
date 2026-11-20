@@ -1,0 +1,11 @@
+# <type>(<scope>): <一句话说明>
+#
+# type: feat | fix | test | refactor | perf | chore | docs
+# scope: config | errors | metrics | api | agents | services | tests | deps | git
+#
+# 第二段说明"为什么改"与影响面；单条提交只做一件事。
+# 关联事项写 Refs: #<issue>，破坏性变更写 BREAKING CHANGE: <说明>
+#
+# 示例：
+# feat(errors): 统一错误码并兜底未捕获异常
+# test(agents): 为检索/评估/生成分别补充单元测试
