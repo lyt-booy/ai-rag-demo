@@ -15,6 +15,8 @@ def upload_file(file):
             files = {"file": (os.path.basename(file), f)}
             resp = requests.post(f"{API_BASE_URL}/upload", files=files)
         result = resp.json()
+        if resp.status_code >= 400 or result.get("error"):
+            return f"上传失败：{result.get('error', '未知错误')}（{result.get('code_name', 'ERROR')}）"
         return f"上传成功！共解析 {result.get('chunk_count', '?')} 个文本块"
     except Exception as e:
         return f"上传失败：{str(e)}"
@@ -30,7 +32,11 @@ def chat_message(question, history):
             json={"question": question},
             headers={"Content-Type": "application/json"}
         )
-        answer = resp.json().get("answer", "未收到有效回答")
+        result = resp.json()
+        if resp.status_code >= 400 or result.get("error"):
+            answer = f"请求失败：{result.get('error', '未知错误')}（{result.get('request_id', '-')}）"
+        else:
+            answer = result.get("answer", "未收到有效回答")
         history = history + [(question, answer)]
         return history, ""
     except Exception as e:

@@ -39,6 +39,10 @@ echo "== E. 交付物 =="
 check "15 镜像压缩包 gzip 完整（184MB）"     'gzip -t rag-demo-v1.0.tar.gz'
 check "16 真实 RAG 问答（调用大模型）"       'curl -s -X POST -H "Content-Type: application/json" -d "{\"question\":\"hi\"}" http://localhost:8000/chat | grep -q content'
 
+echo "== F. 工程质量 =="
+check "17 单元测试通过（pytest）"            '.venv/bin/python -m pytest -q'
+check "18 无硬编码密钥（月检）"              '! grep -RqE "sk-[A-Za-z0-9]{16,}" --include="*.py" . --exclude-dir=.venv'
+
 echo
 echo "结果：$pass 通过 / $fail 未通过"
 if [ "$fail" -eq 0 ]; then
