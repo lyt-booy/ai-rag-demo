@@ -56,7 +56,8 @@ def create_app(settings: Settings | None = None, *, collection=None,
     if llm is None:
         llm = services.build_llm(settings)
 
-    app = FastAPI(title="Multi-Agent PDF RAG", version="1.2.0", docs_url=None)
+    app = FastAPI(title="Multi-Agent PDF RAG", version="1.2.0",
+                  docs_url="/docs", redoc_url="/redoc", openapi_url="/openapi.json")
     app.state.settings = settings
     app.state.collection = collection
     app.state.embedder = embedder

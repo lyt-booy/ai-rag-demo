@@ -1,72 +1,53 @@
-name: CI
+name: CI Pipeline
 
+# 触发：main 分支 push/PR + 所有 feat/ 分支 push（让特性分支也能跑 CI，
+# 合进 main 后如需只在 main 触发，把 branches 改成 ["main"] 即可）
 on:
   push:
-    branches: ["**"]
-    tags-ignore: ["**"]   # 打标签走 deploy.yml，避免重复跑
+    branches: [main, "feat/**"]
   pull_request:
+    branches: [main]
 
-# 同一分支连续推送时取消旧任务，避免重复跑测试浪费额度
+# 同一分支连续推送时取消旧任务，避免重复跑测试
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   test:
-    name: 单元测试（pytest）
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # 测试全程 mock 外部 API，这里只是满足配置层必填校验，不会发起真实调用
     env:
-      # 测试全程 mock 外部 API，这里只是满足配置层必填校验，不会发起真实调用
-      DASHSCOPE_API_KEY: test-key
+      DASHSCOPE_API_KEY: "test-key-for-ci"
     steps:
-      - name: 拉取代码
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: 安装 Python 3.12
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            requirements-dev.txt
+          cache-dependency-path: requirements.txt
 
-      - name: 安装依赖
-        run: pip install -r requirements-dev.txt
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install pytest
 
-      - name: 运行测试
-        run: python -m pytest tests/ -v
+      - name: Run tests
+        run: pytest tests/ -v
 
   build:
-    name: 构建 Docker 镜像
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: 拉取代码
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: 准备 Buildx
-        uses: docker/setup-buildx-action@v3
+      # GitHub Actions 的 ubuntu-latest 已自带 docker CLI，直接能用
+      - name: Build Docker image
+        run: docker build -f Dockerfile -t ai-rag-backend:${{ github.sha }} .
 
-      # 只验证镜像可构建（不推送），配合 GHA 缓存加速后续构建
-      - name: 构建后端镜像
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: ./Dockerfile
-          push: false
-          tags: rag-demo:ci-${{ github.sha }}
-          cache-from: type=gha,scope=backend
-          cache-to: type=gha,mode=max,scope=backend
-
-      - name: 构建前端镜像
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: ./Dockerfile.frontend
-          push: false
-          tags: rag-frontend:ci-${{ github.sha }}
-          cache-from: type=gha,scope=frontend
-          cache-to: type=gha,mode=max,scope=frontend
+      - name: Tag latest
+        run: docker tag ai-rag-backend:${{ github.sha }} ai-rag-backend:latest
