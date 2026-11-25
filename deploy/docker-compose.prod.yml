@@ -1,0 +1,35 @@
+# RAG Demo 生产环境编排（叠加在 docker-compose.yml 之上）
+# 用法：docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml up -d --build
+#
+# 与开发编排的区别：
+#   1. 前后端端口只绑定 127.0.0.1，公网只暴露 Nginx 的 80/443
+#   2. 新增 nginx 服务做反向代理，通过域名访问
+services:
+  backend:
+    # !override 替换基础文件中的 ports，避免与 8000:8000 冲突
+    ports: !override
+      - "127.0.0.1:8000:8000"
+
+  frontend:
+    ports: !override
+      - "127.0.0.1:7860:7860"
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: rag-nginx
+    ports:
+      - "80:80"
+      # 配置好 HTTPS 证书后再放开 443
+      # - "443:443"
+    volumes:
+      - ./deploy/nginx/rag-demo.conf:/etc/nginx/conf.d/default.conf:ro
+      # TLS 证书目录（certbot 生成），启用 HTTPS 时取消注释
+      # - ./deploy/nginx/certs:/etc/nginx/certs:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+    restart: unless-stopped
+    networks:
+      - rag-network

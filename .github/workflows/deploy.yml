@@ -1,0 +1,84 @@
+name: Deploy
+
+# 打 v* 标签或手动触发时部署；普通 push 只跑 CI，不会动生产环境
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: 本次部署原因
+        required: false
+        default: 手动触发
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: 部署前测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DASHSCOPE_API_KEY: test-key
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: 安装依赖
+        run: pip install -r requirements-dev.txt
+
+      - name: 运行测试
+        run: python -m pytest tests/ -v
+
+  deploy:
+    name: SSH 部署到云服务器
+    needs: verify
+    # 未配置仓库变量 DEPLOY_ENABLED=true 时跳过，避免缺 Secrets 导致流水线变红
+    if: vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 准备 SSH 凭据
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$SERVER_HOST" >> ~/.ssh/known_hosts
+
+      - name: 服务器拉取代码并重建容器
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SERVER_APP_DIR: ${{ secrets.SERVER_APP_DIR }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/deploy_key "$SERVER_USER@$SERVER_HOST" \
+            "export DEPLOY_REF='${{ github.ref_name }}' SERVER_APP_DIR='$SERVER_APP_DIR'; bash -s" <<'EOF'
+            set -euo pipefail
+            cd "$SERVER_APP_DIR"
+            ref="$DEPLOY_REF"
+            git fetch --all --tags --prune
+            if git rev-parse --verify --quiet "refs/tags/$ref" >/dev/null; then
+              git switch --detach "tags/$ref"   # 标签发布：按标签检出对应版本
+            else
+              git switch main                   # 分支发布：跟随 main
+              git pull --ff-only
+            fi
+            docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml up -d --build
+            docker image prune -f
+          EOF

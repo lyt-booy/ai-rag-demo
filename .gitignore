@@ -12,6 +12,8 @@ chroma_db/
 chroma_data/
 logs/
 chroma_data_fresh/
+# TLS 证书绝不入仓库
+deploy/nginx/certs/
 *.tar
 *.tar.gz
 *.log
