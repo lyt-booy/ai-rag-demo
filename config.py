@@ -19,7 +19,7 @@ class Settings(BaseSettings):
 
     # ---- 模型 ----
     EMBEDDING_MODEL: str = "text-embedding-v3"
-    GENERATOR_MODEL: str = "qwen3.5-turbo"
+    GENERATOR_MODEL: str = "qwen-plus"
     EVALUATOR_MODEL: str = "qwen-turbo"
     LLM_BASE_URL: str = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
 
