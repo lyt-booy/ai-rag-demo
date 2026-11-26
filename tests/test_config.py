@@ -16,7 +16,7 @@ def test_defaults_are_applied(tmp_path):
                         LOG_DIR=str(tmp_path / "logs"))
     assert settings.DASHSCOPE_API_KEY == "k"
     assert settings.EMBEDDING_MODEL == "text-embedding-v3"
-    assert settings.GENERATOR_MODEL == "qwen3.5-turbo"
+    assert settings.GENERATOR_MODEL == "qwen-plus"
     assert settings.EVALUATOR_MODEL == "qwen-turbo"
     assert settings.CHROMA_PATH == "./chroma_data"
     assert settings.RATE_LIMIT_PER_MIN == 10

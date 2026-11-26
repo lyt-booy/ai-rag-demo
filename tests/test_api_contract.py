@@ -33,7 +33,7 @@ def test_chat_success_contract(client):
     assert data["sources"] == [1]
     assert data["agents"]["retrieval"] == {"chunks_found": 2, "scores": [1.0, 0.0]}
     assert data["agents"]["evaluation"] == {"model": "qwen-turbo", "kept": [1, 2], "dropped": 0}
-    assert data["agents"]["generation"]["model"] == "qwen3.5-turbo"
+    assert data["agents"]["generation"]["model"] == "qwen-plus"
     assert set(data["timings"]) == {"retrieval_ms", "evaluation_ms", "generation_ms", "total_ms"}
     assert len(data["request_id"]) == 8
 
