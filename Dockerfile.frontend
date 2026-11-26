@@ -4,11 +4,14 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
+# PyPI 源可通过 build-arg 覆盖（同后端 Dockerfile 的策略）
+ARG PIP_INDEX_URL=https://pypi.org/simple/
+
 # 先拷依赖文件安装，利用 Docker 层缓存
 # 前端依赖独立维护在 frontend/requirements.txt（gradio、requests），
 # 与后端依赖分离，避免把 Gradio 打进后端镜像
 COPY frontend/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt -i https://mirrors.aliyun.com/pypi/simple/
+RUN pip install --no-cache-dir -r requirements.txt -i "$PIP_INDEX_URL"
 
 # 只拷贝前端入口文件（不 COPY . .，避免把 .env、向量库数据带进镜像）
 COPY frontend.py .

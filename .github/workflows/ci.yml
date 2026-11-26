@@ -16,7 +16,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     # 测试全程 mock 外部 API，这里只是满足配置层必填校验，不会发起真实调用
     env:
       DASHSCOPE_API_KEY: "test-key-for-ci"
@@ -41,7 +41,8 @@ jobs:
   build:
     needs: test
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 首次构建需下载 chromadb 等大依赖，留足余量（实测约 3-6 分钟）
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 

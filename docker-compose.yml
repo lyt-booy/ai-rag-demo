@@ -1,6 +1,10 @@
 services:
   backend:
-    build: .
+    build:
+      context: .
+      # 国内构建走阿里云源，CI 走官方源（可用环境变量 PIP_INDEX_URL 覆盖）
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple/}
     image: rag-demo:v1.1
     container_name: rag-backend
     env_file: .env
@@ -28,6 +32,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.frontend
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple/}
     image: rag-frontend:v1.1
     container_name: rag-frontend
     environment:

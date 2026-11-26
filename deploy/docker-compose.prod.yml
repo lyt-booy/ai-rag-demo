@@ -10,6 +10,9 @@ services:
     build:
       context: ../
       dockerfile: Dockerfile
+      # 国内服务器默认走阿里云源；CI 不经过 compose，用 Dockerfile 默认的官方源
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple/}
     image: ai-rag-backend:latest
     container_name: rag-backend
     env_file:
@@ -36,6 +39,8 @@ services:
     build:
       context: ../
       dockerfile: Dockerfile.frontend
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple/}
     image: ai-rag-frontend:latest
     container_name: rag-frontend
     environment:

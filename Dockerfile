@@ -3,9 +3,14 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
+# PyPI 源可通过 build-arg 覆盖，避免跨境下载拖垮构建：
+#   - GitHub Actions（海外 runner）：用默认官方源
+#   - 国内服务器：docker build --build-arg PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
+ARG PIP_INDEX_URL=https://pypi.org/simple/
+
 # 先复制依赖清单，利用 Docker 层缓存：依赖不变时代码改动不会触发重装
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt -i https://mirrors.aliyun.com/pypi/simple/
+RUN pip install --no-cache-dir -r requirements.txt -i "$PIP_INDEX_URL"
 
 # 复制项目代码（.dockerignore 已排除 .env、chroma_db 等）
 COPY . .
