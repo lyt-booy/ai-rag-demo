@@ -51,6 +51,17 @@ def make_llm(answer="根据资料 [1] 可知。", verdict="YES"):
     return call_generation
 
 
+def make_llm_stream(answer="根据资料 [1] 可知。"):
+    """把答案拆成两段产出，模拟真实流式增量。"""
+    def call_stream(prompt, model=None):
+        mid = len(answer) // 2
+        for piece in (answer[:mid], answer[mid:]):
+            if piece:
+                yield piece
+
+    return call_stream
+
+
 @pytest.fixture
 def mock_embedding():
     """模拟 DashScope Embedding 返回固定向量，杜绝真实 HTTP 请求与计费。"""
@@ -112,7 +123,8 @@ def fake_llm():
 @pytest.fixture
 def make_client(settings):
     """按需构造应用；支持覆盖配置或注入异常替身。"""
-    def _make(*, collection=None, embedder=None, llm=None, overrides=None):
+    def _make(*, collection=None, embedder=None, llm=None, llm_stream=None,
+              overrides=None):
         from application import create_app
 
         cfg = settings.model_copy(update=overrides or {})
@@ -124,6 +136,7 @@ def make_client(settings):
             ),
             embedder=embedder or make_embedder(),
             llm=llm or make_llm(),
+            llm_stream=llm_stream or make_llm_stream(),
         )
         return TestClient(app, raise_server_exceptions=False)
 

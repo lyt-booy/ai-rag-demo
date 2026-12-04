@@ -48,6 +48,21 @@ def test_invalid_values_are_rejected(tmp_path):
         Settings(_env_file=None, DASHSCOPE_API_KEY="   ")
 
 
+def test_chunk_and_retrieval_defaults_are_backward_compatible(tmp_path):
+    settings = Settings(_env_file=None, DASHSCOPE_API_KEY="k",
+                        LOG_DIR=str(tmp_path / "logs"))
+
+    assert settings.CHUNK_STRATEGY == "fixed"
+    assert settings.CHUNK_OVERLAP == 0
+    assert settings.SIMILARITY_THRESHOLD == 0.0
+
+
+def test_overlap_must_be_smaller_than_chunk_size(tmp_path):
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, DASHSCOPE_API_KEY="k", CHUNK_SIZE=100,
+                 CHUNK_OVERLAP=100)
+
+
 def test_missing_api_key_exits_immediately_without_env_file(tmp_path):
     """验收：无 .env 且无环境变量时，导入配置即报错退出。"""
     env = {k: v for k, v in os.environ.items() if k != "DASHSCOPE_API_KEY"}

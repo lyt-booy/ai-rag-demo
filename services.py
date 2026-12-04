@@ -4,6 +4,7 @@
 所有外部异常在边界处转换为 AppError，避免堆栈外泄。
 """
 import io
+import json
 import time
 import uuid
 
@@ -14,6 +15,7 @@ from pypdf import PdfReader
 from agents.evaluator import evaluate
 from agents.generator import generate
 from agents.retriever import retrieve
+from chunking import get_chunker
 from errors import (
     FileTooLargeError,
     PdfNoTextError,
@@ -81,6 +83,52 @@ def build_llm(settings):
     return call_generation
 
 
+def build_llm_stream(settings):
+    """返回流式生成函数：call_generation_stream(prompt, model=None) -> Iterator[str]。
+
+    走 DashScope OpenAI 兼容模式的 SSE 接口，逐段产出增量文本。
+    """
+    dashscope.api_key = settings.DASHSCOPE_API_KEY
+    headers = {
+        "Authorization": f"Bearer {settings.DASHSCOPE_API_KEY}",
+        "Content-Type": "application/json",
+    }
+
+    def call_generation_stream(prompt: str, model: str | None = None):
+        payload = {
+            "model": model or settings.GENERATOR_MODEL,
+            "messages": [{"role": "user", "content": prompt}],
+            "stream": True,
+        }
+        try:
+            with httpx.Client(timeout=settings.REQUEST_TIMEOUT_S) as cli:
+                with cli.stream("POST", settings.LLM_BASE_URL,
+                                headers=headers, json=payload) as response:
+                    response.raise_for_status()
+                    for raw_line in response.iter_lines():
+                        line = raw_line.strip()
+                        if not line:
+                            continue
+                        if line.startswith("data:"):
+                            line = line[len("data:"):].strip()
+                        if line == "[DONE]":
+                            break
+                        try:
+                            data = json.loads(line)
+                        except ValueError:
+                            continue
+                        choices = data.get("choices") or []
+                        if not choices:
+                            continue
+                        delta = (choices[0].get("delta") or {}).get("content")
+                        if delta:
+                            yield delta
+        except httpx.HTTPError as exc:
+            raise UpstreamError(f"流式生成调用失败: {exc}") from exc
+
+    return call_generation_stream
+
+
 def build_collection(settings):
     """初始化 Chroma 集合（延迟导入，测试环境可注入替身）。"""
     try:
@@ -106,8 +154,10 @@ def extract_pdf_text(raw: bytes) -> tuple[str, int]:
     return text, pages
 
 
-def split_chunks(text: str, chunk_size: int) -> list[str]:
-    return [text[i:i + chunk_size] for i in range(0, len(text), chunk_size)]
+def split_chunks(text: str, chunk_size: int, strategy: str = "fixed",
+                 chunk_overlap: int = 0) -> list[str]:
+    """按指定策略切块；默认 fixed + 无重叠，与旧版行为完全一致。"""
+    return get_chunker(strategy, chunk_size, chunk_overlap).split(text)
 
 
 def ingest_pdf(raw: bytes, filename: str, collection, embedder, settings) -> dict:
@@ -117,7 +167,9 @@ def ingest_pdf(raw: bytes, filename: str, collection, embedder, settings) -> dic
         raise FileTooLargeError(f"文件过大，限制{limit_mb}MB")
 
     text, pages = extract_pdf_text(raw)
-    chunks = split_chunks(text, settings.CHUNK_SIZE)
+    chunks = split_chunks(text, settings.CHUNK_SIZE,
+                          strategy=settings.CHUNK_STRATEGY,
+                          chunk_overlap=settings.CHUNK_OVERLAP)
     embeddings = embedder(chunks)
 
     upload_id = uuid.uuid4().hex[:8]
@@ -135,14 +187,22 @@ def ingest_pdf(raw: bytes, filename: str, collection, embedder, settings) -> dic
 
 
 # ---------- RAG 流水线 ----------
+def retrieve_docs(question: str, collection, embedder, settings,
+                  request_id: str = "", log_event=None) -> list:
+    """检索并应用相似度阈值，供 /chat 与 /chat/stream 共用。"""
+    return retrieve(question, collection, lambda text: embedder([text])[0],
+                    top_k=settings.TOP_K, min_score=settings.SIMILARITY_THRESHOLD,
+                    log_event=log_event, request_id=request_id)
+
+
 def run_chat(question: str, collection, embedder, llm, settings,
              request_id: str = "", log_event=None) -> dict:
     """检索 -> 评估 -> 生成，返回答案、引用、Agent 明细与阶段耗时。"""
     started = time.perf_counter()
 
     step = time.perf_counter()
-    docs = retrieve(question, collection, lambda text: embedder([text])[0],
-                    top_k=settings.TOP_K, log_event=log_event, request_id=request_id)
+    docs = retrieve_docs(question, collection, embedder, settings,
+                         request_id=request_id, log_event=log_event)
     retrieval_ms = _ms(step)
 
     step = time.perf_counter()

@@ -3,14 +3,17 @@
 测试时可通过依赖注入传入 collection/embedder/llm 替身，
 避免单元测试触发真实模型调用或向量库 IO。
 """
+import json
 import logging
 import time
 import uuid
 
 from fastapi import FastAPI, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 
 import services
+from agents.stream import generate_stream
 from config import Settings, settings as default_settings
 from errors import RateLimitedError, error_response, register_exception_handlers
 from metrics import Metrics
@@ -45,7 +48,7 @@ def _route_path(request: Request) -> str:
 
 
 def create_app(settings: Settings | None = None, *, collection=None,
-               embedder=None, llm=None) -> FastAPI:
+               embedder=None, llm=None, llm_stream=None) -> FastAPI:
     settings = settings or default_settings
     setup_logging(settings.LOG_DIR, settings.LOG_LEVEL)
 
@@ -55,13 +58,16 @@ def create_app(settings: Settings | None = None, *, collection=None,
         embedder = services.build_embedder(settings)
     if llm is None:
         llm = services.build_llm(settings)
+    if llm_stream is None:
+        llm_stream = services.build_llm_stream(settings)
 
-    app = FastAPI(title="Multi-Agent PDF RAG", version="1.2.0",
+    app = FastAPI(title="Multi-Agent PDF RAG", version="1.3.0",
                   docs_url="/docs", redoc_url="/redoc", openapi_url="/openapi.json")
     app.state.settings = settings
     app.state.collection = collection
     app.state.embedder = embedder
     app.state.llm = llm
+    app.state.llm_stream = llm_stream
     app.state.metrics = Metrics(settings.METRICS_SAMPLE_LIMIT)
     app.state.rate_limiter = SlidingWindowRateLimiter()
 
@@ -80,11 +86,11 @@ def create_app(settings: Settings | None = None, *, collection=None,
         request.state.request_id = request_id
         started = time.perf_counter()
 
-        if request.url.path == "/chat":
+        if request.url.path in ("/chat", "/chat/stream"):
             ip = request.client.host if request.client else "unknown"
             if not app.state.rate_limiter.is_allowed(ip, settings.RATE_LIMIT_PER_MIN):
                 duration_ms = round((time.perf_counter() - started) * 1000, 1)
-                app.state.metrics.record_http("/chat", 429, duration_ms)
+                app.state.metrics.record_http(request.url.path, 429, duration_ms)
                 app.state.metrics.record_error(int(ErrorCode.RATE_LIMITED))
                 log_event("rate_limit", ip=ip, request_id=request_id)
                 error = RateLimitedError(
@@ -191,6 +197,62 @@ def create_app(settings: Settings | None = None, *, collection=None,
             request_id=request_id,
         )
         return APIResponse(data=data.model_dump())
+
+    # ---------- 流式问答：SSE 逐段返回，降低首字延迟 ----------
+    @app.post("/chat/stream", responses=ERROR_RESPONSES)
+    async def chat_stream(request: Request, payload: ChatRequest):
+        request_id = getattr(request.state, "request_id", uuid.uuid4().hex[:8])
+
+        def sse(event: dict) -> str:
+            return (f"event: {event['event']}\n"
+                    f"data: {json.dumps(event['data'], ensure_ascii=False)}\n\n")
+
+        async def event_generator():
+            started = time.perf_counter()
+            step = time.perf_counter()
+            try:
+                # 流式路径用相似度阈值控噪，跳过逐块 LLM 评估以保障首字延迟
+                docs = services.retrieve_docs(
+                    payload.question, app.state.collection, app.state.embedder,
+                    settings, request_id=request_id, log_event=log_event,
+                )
+            except Exception as exc:
+                app.state.metrics.record_stage(
+                    "retrieval_ms", round((time.perf_counter() - step) * 1000, 1))
+                app.state.metrics.record_error(int(ErrorCode.LLM_CALL_FAILED))
+                log_event("stream_error", level=logging.ERROR, request_id=request_id,
+                          error=type(exc).__name__, detail=str(exc)[:200])
+                yield sse({"event": "error",
+                           "data": {"code": int(ErrorCode.LLM_CALL_FAILED),
+                                    "msg": "检索服务暂时不可用"}})
+                return
+
+            retrieval_ms = round((time.perf_counter() - step) * 1000, 1)
+            app.state.metrics.record_stage("retrieval_ms", retrieval_ms)
+            yield sse({"event": "retrieval",
+                       "data": {"chunks_found": len(docs),
+                                "scores": [d["score"] for d in docs],
+                                "retrieval_ms": retrieval_ms}})
+
+            for event in generate_stream(payload.question, docs, app.state.llm_stream,
+                                         log_event=log_event, request_id=request_id):
+                if event["event"] == "done":
+                    app.state.metrics.record_stage(
+                        "generation_ms", event["data"]["duration_ms"])
+                elif event["event"] == "error":
+                    app.state.metrics.record_error(int(ErrorCode.LLM_CALL_FAILED))
+                yield sse(event)
+
+            app.state.metrics.record_stage(
+                "total_ms", round((time.perf_counter() - started) * 1000, 1))
+
+        return StreamingResponse(
+            event_generator(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache",
+                     "X-Accel-Buffering": "no",
+                     "X-Request-ID": request_id},
+        )
 
     # ---------- 性能指标 ----------
     @app.get("/metrics", response_model=APIResponse)

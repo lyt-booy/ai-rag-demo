@@ -42,6 +42,16 @@ def test_retrieve_reranks_by_cosine_and_renumbers():
     assert fields["chunks_found"] == 3
 
 
+def test_retrieve_filters_by_similarity_threshold_and_renumbers():
+    col = StubCollection(["a", "b", "c"], [[1.0, 0.0], [0.7, 0.7], [0.0, 1.0]])
+
+    ranked = retrieve("问题", col, lambda text: [1.0, 0.0], top_k=3, min_score=0.5)
+
+    assert [d["text"] for d in ranked] == ["a", "b"]
+    assert [d["index"] for d in ranked] == [1, 2]
+    assert all(d["score"] >= 0.5 for d in ranked)
+
+
 def test_retrieve_returns_empty_when_collection_has_no_documents():
     col = StubCollection([], [])
     assert retrieve("问题", col, lambda text: [1.0, 0.0]) == []
