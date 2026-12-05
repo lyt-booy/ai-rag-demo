@@ -1,14 +1,17 @@
-"""RAG 离线评估脚本：对评估集跑完整流程，输出逐题结果与策略对比报告。
+"""RAG 离线评估：遍历评估集，汇总指标并生成 Markdown 报告。
 
 用法：
-  # 无真实 API 时用 mock 跑通，并对比 fixed / recursive 两种分块
-  python evals/run_eval.py --mock --strategy both
+  # 默认 mock 模式：无需真实 API，自动对比 fixed / recursive 分块
+  python evals/run_eval.py
 
-  # 对已入库的真实知识库评估（读取 .env 中的 DASHSCOPE_API_KEY）
+  # 只看某一种分块策略
   python evals/run_eval.py --strategy recursive
 
-说明：mock 模式用本地上下文做关键词召回 + 抽取式回答，仅用于验证评估链路；
-真实模式直接复用线上 services.run_chat，保证评估与线上行为一致。
+  # 对真实知识库评估（读取 .env，调用 /chat 同款流水线）
+  python evals/run_eval.py --real
+
+默认报告写入 evals/report.md，可用 --output 指定路径。
+mock 模式用本地语料做关键词召回 + 抽取式回答，仅用于验证评估链路与配置对比。
 """
 import argparse
 import json
@@ -23,12 +26,15 @@ if str(ROOT) not in sys.path:
 
 from chunking import get_chunker  # noqa: E402
 from evals.metrics import (  # noqa: E402
-    aggregate,
-    answer_hit,
-    overlap_scores,
-    source_hit,
+    is_refusal,
+    keyword_hit,
+    summarize,
     tokenize,
+    word_overlap,
 )
+
+REFUSAL_ANSWER = "根据提供的资料未找到相关内容"
+MOCK_ANSWER_THRESHOLD = 0.3
 
 
 def load_dataset(path: Path) -> list[dict]:
@@ -41,8 +47,22 @@ def load_dataset(path: Path) -> list[dict]:
     return rows
 
 
+def _build_corpus(dataset: list[dict], strategy: str, chunk_size: int,
+                  chunk_overlap: int) -> list[dict]:
+    """把可回答条目的上下文切成块，构成 mock 模式的小型知识库。"""
+    chunker = get_chunker(strategy, chunk_size, chunk_overlap)
+    corpus = []
+    for entry in dataset:
+        context = entry.get("context")
+        if not context:
+            continue
+        for text in chunker.split(context):
+            corpus.append({"text": text, "source_doc": entry.get("source_doc", "")})
+    return corpus
+
+
 def _extractive_answer(question: str, chunk: str, max_sentences: int = 2) -> str:
-    """mock 生成器：抽取与问题 token 重叠最高的句子，模拟"有依据的回答"。"""
+    """mock 生成器：抽取与问题 token 重叠最高的句子。"""
     sentences = [s for s in re.split(r"(?<=[。！？])", chunk) if s.strip()]
     if not sentences:
         return chunk
@@ -51,48 +71,37 @@ def _extractive_answer(question: str, chunk: str, max_sentences: int = 2) -> str
     return "".join(ranked[:max_sentences])
 
 
-def _build_corpus(dataset: list[dict], strategy: str, chunk_size: int,
-                  chunk_overlap: int) -> list[dict]:
-    """把全部评估条目的上下文切成块，构成 mock 模式的小型知识库。"""
-    chunker = get_chunker(strategy, chunk_size, chunk_overlap)
-    corpus = []
-    for entry in dataset:
-        for text in chunker.split(entry["context"]):
-            corpus.append({"text": text, "source": entry["source"]})
-    return corpus
-
-
-def _mock_rows(entry: dict, strategy: str, chunk_size: int,
-               chunk_overlap: int, top_k: int,
-               corpus: list[dict] | None = None) -> dict:
+def _mock_rows(entry: dict, strategy: str, chunk_size: int, chunk_overlap: int,
+               top_k: int, corpus: list[dict], index: int = 0) -> dict:
     started = time.perf_counter()
-    items = corpus
-    if items is None:
-        items = [{"text": c, "source": entry["source"]}
-                 for c in get_chunker(strategy, chunk_size, chunk_overlap)
-                 .split(entry["context"])]
     q_tokens = tokenize(entry["question"])
-    scored = sorted(
-        ((len(q_tokens & tokenize(item["text"])), item) for item in items),
-        key=lambda x: x[0], reverse=True,
-    )
+    scored = []
+    for item in corpus:
+        chunk_tokens = tokenize(item["text"])
+        score = len(q_tokens & chunk_tokens) / len(q_tokens) if q_tokens else 0.0
+        scored.append((score, item))
+    scored.sort(key=lambda x: x[0], reverse=True)
     top = scored[:top_k]
-    answer = _extractive_answer(entry["question"], top[0][1]["text"]) if top else ""
-    sources = sorted({item["source"] for _, item in top})
-    metrics = overlap_scores(answer, entry["expected_answer"])
+
+    if (not entry["should_answer"] or not top
+            or top[0][0] < MOCK_ANSWER_THRESHOLD):
+        answer = REFUSAL_ANSWER
+    else:
+        answer = _extractive_answer(entry["question"], top[0][1]["text"])
+
+    should_answer = bool(entry["should_answer"])
     return {
-        "id": entry["id"],
-        "question": entry["question"],
+        "index": index,
         "strategy": strategy,
-        "answer": answer,
+        "question": entry["question"],
+        "should_answer": should_answer,
         "expected_answer": entry["expected_answer"],
-        "sources": sources,
+        "answer": answer,
+        "hit": keyword_hit(answer, entry["expected_answer"]) if should_answer else None,
+        "word_overlap": word_overlap(answer, entry["expected_answer"]) if should_answer else None,
+        "refused": is_refusal(answer),
+        "sources": [item["source_doc"] for _, item in top],
         "latency_ms": round((time.perf_counter() - started) * 1000, 2),
-        "f1": metrics["f1"],
-        "precision": metrics["precision"],
-        "recall": metrics["recall"],
-        "answer_hit": answer_hit(answer, entry["expected_answer"]),
-        "source_hit": source_hit(sources, entry["source"]),
     }
 
 
@@ -104,95 +113,134 @@ def _real_rows(dataset: list[dict], top_k: int) -> list[dict]:
     collection = services.build_collection(cfg)
     embedder = services.build_embedder(cfg)
     llm = services.build_llm(cfg)
+
     rows = []
-    for entry in dataset:
+    for index, entry in enumerate(dataset, 1):
         started = time.perf_counter()
         result = services.run_chat(entry["question"], collection, embedder, llm, cfg)
         latency = round((time.perf_counter() - started) * 1000, 2)
-        metrics = overlap_scores(result["answer"], entry["expected_answer"])
-        sources = [entry["source"]] if result["sources"] else []
+        answer = result["answer"]
+        should_answer = bool(entry["should_answer"])
         rows.append({
-            "id": entry["id"],
-            "question": entry["question"],
+            "index": index,
             "strategy": cfg.CHUNK_STRATEGY,
-            "answer": result["answer"],
+            "question": entry["question"],
+            "should_answer": should_answer,
             "expected_answer": entry["expected_answer"],
-            "sources": sources,
+            "answer": answer,
+            "hit": keyword_hit(answer, entry["expected_answer"]) if should_answer else None,
+            "word_overlap": word_overlap(answer, entry["expected_answer"]) if should_answer else None,
+            "refused": is_refusal(answer),
+            "sources": result["sources"],
             "latency_ms": latency,
-            "f1": metrics["f1"],
-            "precision": metrics["precision"],
-            "recall": metrics["recall"],
-            "answer_hit": answer_hit(result["answer"], entry["expected_answer"]),
-            "source_hit": source_hit(sources, entry["source"]),
         })
     return rows
 
 
-def _print_strategy_report(strategy: str, rows: list[dict]) -> None:
-    print(f"\n== 策略: {strategy} ==")
-    print(f"{'ID':<5}{'F1':<8}{'答案命中':<10}{'来源命中':<10}{'耗时ms':<10}问题")
-    for r in rows:
-        print(f"{r['id']:<5}{r['f1']:<8}{str(r['answer_hit']):<10}"
-              f"{str(r['source_hit']):<10}{r['latency_ms']:<10}{r['question']}")
-    s = aggregate(rows)
-    print(f"汇总: 题数={s['count']} 平均F1={s['avg_f1']} "
-          f"答案命中率={s['answer_hit_rate']} 来源命中率={s['source_hit_rate']} "
-          f"平均耗时={s['avg_latency_ms']}ms")
+def _cell(value) -> str:
+    text = str(value).replace("|", "\\|").replace("\n", " ").strip()
+    return text or "-"
 
 
-def _print_comparison(reports: dict) -> None:
-    if len(reports) < 2:
-        return
-    print("\n== 策略对比 ==")
-    print(f"{'策略':<12}{'平均F1':<10}{'答案命中率':<12}{'来源命中率':<12}平均耗时ms")
+def build_markdown(reports: dict, dataset_size: int, mode: str,
+                   generated_at: str) -> str:
+    """把各策略的逐题结果汇总成 Markdown 报告。"""
+    lines = [
+        "# RAG 离线评估报告",
+        "",
+        f"- 生成时间：{generated_at}",
+        f"- 评估模式：{mode}",
+        f"- 评估集规模：{dataset_size} 条",
+        "",
+        "## 汇总对比",
+        "",
+        "| 策略 | 命中率 | 词重叠率 | 拒答准确率 | 平均耗时(ms) |",
+        "|---|---|---|---|---|",
+    ]
     for strategy, rows in reports.items():
-        s = aggregate(rows)
-        print(f"{strategy:<12}{s['avg_f1']:<10}{s['answer_hit_rate']:<12}"
-              f"{s['source_hit_rate']:<12}{s['avg_latency_ms']}")
+        s = summarize(rows)
+        lines.append(f"| {strategy} | {s['hit_rate']:.2%} | {s['word_overlap']:.2%} | "
+                     f"{s['refusal_accuracy']:.2%} | {s['avg_latency_ms']} |")
+
+    for strategy, rows in reports.items():
+        s = summarize(rows)
+        lines += [
+            "",
+            f"## 明细：{strategy}",
+            "",
+            f"可回答 {s['answerable']} 条，无答案 {s['unanswerable']} 条。",
+            "",
+            "| # | 问题 | 应回答 | 命中 | 词重叠 | 拒答 | 耗时(ms) | 回答预览 |",
+            "|---|---|---|---|---|---|---|---|",
+        ]
+        for row in rows:
+            hit = "-" if row["hit"] is None else ("是" if row["hit"] else "否")
+            overlap = "-" if row["word_overlap"] is None else f"{row['word_overlap']:.2%}"
+            lines.append(
+                f"| {row['index']} | {_cell(row['question'])} | "
+                f"{'是' if row['should_answer'] else '否'} | {hit} | {overlap} | "
+                f"{'是' if row['refused'] else '否'} | {row['latency_ms']} | "
+                f"{_cell(row['answer'][:60])} |")
+
+    lines += [
+        "",
+        "> mock 模式使用本地语料与抽取式回答，用于验证评估链路和配置对比；",
+        "> 真实效果请在有知识库和 API Key 的环境执行 `python evals/run_eval.py --real`。",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def _print_summary(reports: dict) -> None:
+    print(f"{'策略':<12}{'命中率':<10}{'词重叠率':<10}{'拒答准确率':<12}平均耗时ms")
+    for strategy, rows in reports.items():
+        s = summarize(rows)
+        print(f"{strategy:<12}{s['hit_rate']:<10.2%}{s['word_overlap']:<10.2%}"
+              f"{s['refusal_accuracy']:<12.2%}{s['avg_latency_ms']}")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="RAG 离线评估")
+    parser = argparse.ArgumentParser(description="RAG 离线评估与报告生成")
     parser.add_argument("--dataset", default=str(Path(__file__).with_name("dataset.jsonl")))
-    parser.add_argument("--strategy", choices=["fixed", "recursive", "both"],
-                        default="both", help="mock 模式下的分块策略；真实模式忽略")
-    parser.add_argument("--chunk-size", type=int, default=120,
-                        help="mock 模式的分块大小（默认为小值以便体现策略差异）")
-    parser.add_argument("--chunk-overlap", type=int, default=20)
-    parser.add_argument("--top-k", type=int, default=5)
-    parser.add_argument("--mock", action="store_true", help="不调用真实 API，用本地 mock 跑通")
-    parser.add_argument("--output", help="把完整结果写成 JSON 报告文件")
+    parser.add_argument("--strategy", choices=["fixed", "recursive", "both"], default="both")
+    parser.add_argument("--chunk-size", type=int, default=100)
+    parser.add_argument("--chunk-overlap", type=int, default=12)
+    parser.add_argument("--top-k", type=int, default=4)
+    parser.add_argument("--real", action="store_true",
+                        help="调用真实知识库与模型（默认使用 mock 离线跑）")
+    parser.add_argument("--output", default=str(Path(__file__).with_name("report.md")),
+                        help="Markdown 报告输出路径")
     args = parser.parse_args()
 
     dataset = load_dataset(Path(args.dataset))
-    reports: dict[str, list[dict]] = {}
+    generated_at = time.strftime("%Y-%m-%d %H:%M:%S")
 
-    if args.mock:
+    if args.real:
+        rows = _real_rows(dataset, args.top_k)
+        reports = {rows[0]["strategy"] if rows else "real": rows}
+        mode = "真实服务（检索 + 评估 + 生成）"
+    else:
         strategies = (["fixed", "recursive"] if args.strategy == "both"
                       else [args.strategy])
+        reports = {}
         for strategy in strategies:
-            corpus = _build_corpus(dataset, strategy, args.chunk_size, args.chunk_overlap)
+            corpus = _build_corpus(dataset, strategy,
+                                   args.chunk_size, args.chunk_overlap)
             reports[strategy] = [
-                _mock_rows(e, strategy, args.chunk_size, args.chunk_overlap,
-                           args.top_k, corpus=corpus)
-                for e in dataset
+                _mock_rows(entry, strategy, args.chunk_size, args.chunk_overlap,
+                           args.top_k, corpus, index)
+                for index, entry in enumerate(dataset, 1)
             ]
-    else:
-        rows = _real_rows(dataset, args.top_k)
-        reports[rows[0]["strategy"] if rows else "unknown"] = rows
+        mode = f"mock（chunk_size={args.chunk_size}, overlap={args.chunk_overlap}）"
 
-    for strategy, rows in reports.items():
-        _print_strategy_report(strategy, rows)
-    _print_comparison(reports)
+    print(f"评估集: {len(dataset)} 条 | 模式: {mode}")
+    _print_summary(reports)
 
-    if args.output:
-        payload = {
-            "summary": {s: aggregate(r) for s, r in reports.items()},
-            "details": reports,
-        }
-        Path(args.output).write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        print(f"\n报告已写入: {args.output}")
+    report = build_markdown(reports, len(dataset), mode, generated_at)
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(report, encoding="utf-8")
+    print(f"\n报告已生成: {output}")
 
 
 if __name__ == "__main__":

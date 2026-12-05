@@ -22,3 +22,6 @@ nginx/certs/
 # 历史遗留杂物
 get-pip.py
 static/
+
+# 评估报告为生成物
+evals/report.md
