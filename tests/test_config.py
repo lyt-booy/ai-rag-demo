@@ -48,12 +48,13 @@ def test_invalid_values_are_rejected(tmp_path):
         Settings(_env_file=None, DASHSCOPE_API_KEY="   ")
 
 
-def test_chunk_and_retrieval_defaults_are_backward_compatible(tmp_path):
+def test_chunk_and_retrieval_defaults(tmp_path):
     settings = Settings(_env_file=None, DASHSCOPE_API_KEY="k",
                         LOG_DIR=str(tmp_path / "logs"))
 
-    assert settings.CHUNK_STRATEGY == "fixed"
-    assert settings.CHUNK_OVERLAP == 0
+    assert settings.CHUNK_STRATEGY == "recursive"
+    assert settings.CHUNK_SIZE == 500
+    assert settings.CHUNK_OVERLAP == 50
     assert settings.SIMILARITY_THRESHOLD == 0.0
 
 

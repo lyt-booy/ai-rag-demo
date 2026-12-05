@@ -34,9 +34,9 @@ class Settings(BaseSettings):
     # ---- 业务参数 ----
     RATE_LIMIT_PER_MIN: int = Field(10, ge=0, description="每个客户端每分钟 /chat 次数上限")
     CHUNK_STRATEGY: Literal["fixed", "recursive"] = Field(
-        "fixed", description="分块策略：fixed=固定长度（兼容旧逻辑），recursive=递归字符")
+        "recursive", description="分块策略：fixed=固定长度（兼容旧逻辑），recursive=递归字符")
     CHUNK_SIZE: int = Field(500, gt=0, description="PDF 切块字符数")
-    CHUNK_OVERLAP: int = Field(0, ge=0, description="相邻块重叠字符数，0 表示不重叠")
+    CHUNK_OVERLAP: int = Field(50, ge=0, description="相邻块重叠字符数，0 表示不重叠")
     TOP_K: int = Field(5, gt=0, description="向量召回条数")
     SIMILARITY_THRESHOLD: float = Field(
         0.0, ge=-1.0, le=1.0,
