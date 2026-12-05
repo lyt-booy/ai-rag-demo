@@ -1,5 +1,5 @@
-"""Gradio 前端流式对接测试：SSE 解析与错误事件展示。"""
-import frontend
+"""前端流式客户端测试：SSE 解析与错误事件展示（不依赖 Gradio）。"""
+import frontend_client as frontend
 
 
 class FakeResponse:

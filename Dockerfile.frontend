@@ -14,7 +14,7 @@ COPY frontend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt -i "$PIP_INDEX_URL"
 
 # 只拷贝前端入口文件（不 COPY . .，避免把 .env、向量库数据带进镜像）
-COPY frontend.py .
+COPY frontend.py frontend_client.py .
 
 # 创建非 root 用户运行，符合安全规范
 RUN useradd -m -s /bin/bash appuser && chown -R appuser:appuser /app
