@@ -1,4 +1,7 @@
 """离线评估指标、mock 评估链路与 Markdown 报告测试（不依赖真实 API）。"""
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 from evals.metrics import (
@@ -16,7 +19,8 @@ from evals.run_eval import (
     load_dataset,
 )
 
-DATASET = Path(__file__).resolve().parents[1] / "evals" / "dataset.jsonl"
+ROOT = Path(__file__).resolve().parents[1]
+DATASET = ROOT / "evals" / "dataset.jsonl"
 
 
 def test_tokenize_uses_chinese_bigrams_and_latin_words():
@@ -104,3 +108,15 @@ def test_build_markdown_contains_summary_and_details():
     assert "拒答准确率" in report and "平均耗时" in report
     assert "| fixed |" in report and "| recursive |" in report
     assert "## 明细：fixed" in report
+
+
+def test_cli_limit_generates_smoke_report(tmp_path):
+    output = tmp_path / "smoke.md"
+    result = subprocess.run(
+        [sys.executable, "evals/run_eval.py", "--mock", "--limit", "3",
+         "--output", str(output)],
+        cwd=ROOT, env={**os.environ}, capture_output=True, text=True, timeout=120,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "评估集规模：3 条" in output.read_text(encoding="utf-8")

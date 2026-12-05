@@ -24,4 +24,4 @@ get-pip.py
 static/
 
 # 评估报告为生成物
-evals/report.md
+evals/report*.md

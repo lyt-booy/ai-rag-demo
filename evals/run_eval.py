@@ -206,13 +206,21 @@ def main() -> None:
     parser.add_argument("--chunk-size", type=int, default=100)
     parser.add_argument("--chunk-overlap", type=int, default=12)
     parser.add_argument("--top-k", type=int, default=4)
+    parser.add_argument("--mock", action="store_true",
+                        help="使用 mock 模式（默认，与 --real 互斥）")
     parser.add_argument("--real", action="store_true",
                         help="调用真实知识库与模型（默认使用 mock 离线跑）")
+    parser.add_argument("--limit", type=int,
+                        help="只评估前 N 条（CI smoke 测试用）")
     parser.add_argument("--output", default=str(Path(__file__).with_name("report.md")),
                         help="Markdown 报告输出路径")
     args = parser.parse_args()
+    if args.mock and args.real:
+        parser.error("--mock 与 --real 不能同时使用")
 
     dataset = load_dataset(Path(args.dataset))
+    if args.limit:
+        dataset = dataset[:args.limit]
     generated_at = time.strftime("%Y-%m-%d %H:%M:%S")
 
     if args.real:

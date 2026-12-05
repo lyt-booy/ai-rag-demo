@@ -38,6 +38,13 @@ jobs:
       - name: Run tests
         run: pytest tests/ -v
 
+      # 评估脚本 smoke：只跑 3 条、mock 返回，确认脚本能产出报告
+      - name: Eval smoke (mock, 3 cases)
+        run: |
+          python evals/run_eval.py --mock --limit 3 --output /tmp/eval_smoke.md
+          test -s /tmp/eval_smoke.md
+          grep -q "RAG 离线评估报告" /tmp/eval_smoke.md
+
   build:
     needs: test
     runs-on: ubuntu-latest
