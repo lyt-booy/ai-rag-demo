@@ -1,7 +1,7 @@
 """分块策略单元测试：验证兼容性、边界与 overlap 行为。"""
 import pytest
 
-from chunking import FixedSizeChunker, RecursiveCharacterChunker, get_chunker
+from chunking import FixedSizeChunker, RecursiveChunker, get_chunker
 
 
 def test_fixed_chunker_matches_legacy_slicing():
@@ -13,16 +13,22 @@ def test_fixed_chunker_supports_overlap():
     assert chunks == ["abcd", "cdef", "efgh", "gh"]
 
 
+def test_recursive_chunker_course_defaults():
+    chunker = RecursiveChunker()
+    assert chunker.chunk_size == 500
+    assert chunker.chunk_overlap == 50
+
+
 def test_recursive_chunker_respects_chunk_size_and_keeps_content():
     text = "第一句话。" * 20
-    chunks = RecursiveCharacterChunker(30).split(text)
+    chunks = RecursiveChunker(30, 0).split(text)
 
     assert all(0 < len(c) <= 30 for c in chunks)
     assert "".join(chunks) == text
 
 
 def test_recursive_chunker_applies_overlap_between_chunks():
-    chunks = RecursiveCharacterChunker(20, chunk_overlap=5).split("第一句话。" * 20)
+    chunks = RecursiveChunker(20, chunk_overlap=5).split("第一句话。" * 20)
 
     assert all(len(c) <= 20 for c in chunks)
     for prev, cur in zip(chunks, chunks[1:]):
@@ -31,7 +37,7 @@ def test_recursive_chunker_applies_overlap_between_chunks():
 
 def test_empty_text_returns_no_chunks():
     assert FixedSizeChunker(10).split("") == []
-    assert RecursiveCharacterChunker(10).split("") == []
+    assert RecursiveChunker(10, 0).split("") == []
 
 
 def test_unknown_strategy_is_rejected():

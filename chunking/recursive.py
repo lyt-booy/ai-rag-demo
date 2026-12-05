@@ -8,8 +8,8 @@ DEFAULT_SEPARATORS = ("\n\n", "\n", "。", "！", "？", "；", "，", " ")
 
 
 @register("recursive")
-class RecursiveCharacterChunker(BaseChunker):
-    def __init__(self, chunk_size: int, chunk_overlap: int = 0,
+class RecursiveChunker(BaseChunker):
+    def __init__(self, chunk_size: int = 500, chunk_overlap: int = 50,
                  separators: tuple[str, ...] = DEFAULT_SEPARATORS):
         super().__init__(chunk_size, chunk_overlap)
         self.separators = separators
