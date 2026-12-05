@@ -52,6 +52,23 @@ def test_retrieve_filters_by_similarity_threshold_and_renumbers():
     assert all(d["score"] >= 0.5 for d in ranked)
 
 
+def test_retrieve_returns_distance_and_logs_per_chunk_scores():
+    col = StubCollection(["a", "b"], [[1.0, 0.0], [0.0, 1.0]])
+    events = []
+
+    ranked = retrieve("问题", col, lambda text: [1.0, 0.0], top_k=2,
+                      min_score=0.5, metric="cosine",
+                      log_event=lambda event_type, **fields: events.append((event_type, fields)))
+
+    assert [d["text"] for d in ranked] == ["a"]
+    assert "distance" in ranked[0]
+    event_type, fields = events[0]
+    assert event_type == "retrieval"
+    assert fields["metric"] == "cosine"
+    assert fields["threshold"] == 0.5
+    assert fields["chunks"] == [{"index": 1, "score": 1.0, "distance": 0.0}]
+
+
 def test_retrieve_returns_empty_when_collection_has_no_documents():
     col = StubCollection([], [])
     assert retrieve("问题", col, lambda text: [1.0, 0.0]) == []

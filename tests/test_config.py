@@ -55,7 +55,9 @@ def test_chunk_and_retrieval_defaults(tmp_path):
     assert settings.CHUNK_STRATEGY == "recursive"
     assert settings.CHUNK_SIZE == 500
     assert settings.CHUNK_OVERLAP == 50
-    assert settings.SIMILARITY_THRESHOLD == 0.0
+    assert settings.TOP_K == 4
+    assert settings.SIMILARITY_THRESHOLD == 0.3
+    assert settings.DISTANCE_METRIC == "cosine"
 
 
 def test_overlap_must_be_smaller_than_chunk_size(tmp_path):

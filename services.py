@@ -130,12 +130,18 @@ def build_llm_stream(settings):
 
 
 def build_collection(settings):
-    """初始化 Chroma 集合（延迟导入，测试环境可注入替身）。"""
+    """初始化 Chroma 集合（延迟导入，测试环境可注入替身）。
+
+    距离度量在集合创建时绑定；已有集合会沿用创建时的度量。
+    """
     try:
         import chromadb
 
         client = chromadb.PersistentClient(path=settings.CHROMA_PATH)
-        return client.get_or_create_collection(settings.COLLECTION_NAME)
+        return client.get_or_create_collection(
+            settings.COLLECTION_NAME,
+            metadata={"hnsw:space": settings.DISTANCE_METRIC},
+        )
     except Exception as exc:
         raise VectorStoreError(f"向量库初始化失败: {exc}") from exc
 
@@ -192,6 +198,7 @@ def retrieve_docs(question: str, collection, embedder, settings,
     """检索并应用相似度阈值，供 /chat 与 /chat/stream 共用。"""
     return retrieve(question, collection, lambda text: embedder([text])[0],
                     top_k=settings.TOP_K, min_score=settings.SIMILARITY_THRESHOLD,
+                    metric=settings.DISTANCE_METRIC,
                     log_event=log_event, request_id=request_id)
 
 

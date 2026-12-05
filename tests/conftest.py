@@ -94,11 +94,13 @@ def mock_llm():
 
 @pytest.fixture
 def settings(tmp_path):
+    # 测试固定阈值 0.0：替身向量存在正交块，需要保留全部候选以覆盖多片段契约
     return Settings(
         _env_file=None,
         DASHSCOPE_API_KEY="test-key",
         LOG_DIR=str(tmp_path / "logs"),
         CHROMA_PATH=str(tmp_path / "chroma"),
+        SIMILARITY_THRESHOLD=0.0,
     )
 
 
